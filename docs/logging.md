@@ -137,8 +137,9 @@ level = "INFO"
 - **Watcher:** the agent checks the folder every minute (`jarvis_agent.logs.watch`, off
   the event loop). At **80%** of the folder budget, or of a component's file for today vs.
   the daily cap, it logs a WARN (`log budget at 80%`) and sends an `alert` (`log_budget`)
-  to the app, which shows it as a banner (spoken too once the notification policy, #71,
-  lands). A client that connects later still gets it. Once usage has dropped below 70% it
+  to the app, which shows it as a banner, top left on every screen (spoken too once the
+  notification policy, #71, lands). The app logs it at WARN; one dismissed stays hidden
+  until it ends. A client that connects later still gets it (shown once). Once usage has dropped below 70% it
   sends the same alert with `active: false`, so the app drops the banner, and that budget
   can alert again. Off when `dir` is unset.
 

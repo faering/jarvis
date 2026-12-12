@@ -1,5 +1,6 @@
 import { backoffDelay } from "./backoff.ts";
 import {
+  asAlert,
   asCommand,
   asError,
   asHello,
@@ -8,6 +9,7 @@ import {
   parseEnvelope,
   PROTOCOL_VERSION,
   traceIdOf,
+  type AlertPayload,
   type CommandPayload,
   type Envelope,
   type ErrorPayload,
@@ -65,6 +67,7 @@ export interface AgentClientOptions {
 type Listener = () => void;
 type FrameListener = (frame: Envelope) => void;
 type CommandListener = (command: CommandPayload) => void;
+type AlertListener = (alert: AlertPayload) => void;
 
 /**
  * Framework-free client for the agent WebSocket bridge. Reconnects with
@@ -91,6 +94,7 @@ export class AgentClient {
   private readonly listeners = new Set<Listener>();
   private readonly turnListeners = new Set<FrameListener>();
   private readonly commandListeners = new Set<CommandListener>();
+  private readonly alertListeners = new Set<AlertListener>();
   private saySeq = 0;
   private listenSeq = 0;
   private socket: WebSocket | null = null;
@@ -130,6 +134,12 @@ export class AgentClient {
   readonly onCommand = (listener: CommandListener): (() => void) => {
     this.commandListeners.add(listener);
     return () => this.commandListeners.delete(listener);
+  };
+
+  /** Well-formed `alert`s from the agent (#299), including the end of one (`active: false`). */
+  readonly onAlert = (listener: AlertListener): (() => void) => {
+    this.alertListeners.add(listener);
+    return () => this.alertListeners.delete(listener);
   };
 
   /**
@@ -250,6 +260,9 @@ export class AgentClient {
       case "command":
         this.onCommandFrame(frame);
         break;
+      case "alert":
+        this.onAlertFrame(frame);
+        break;
     }
   }
 
@@ -269,6 +282,23 @@ export class AgentClient {
     }
     log.info("command received", { name: command.name });
     for (const listener of this.commandListeners) listener(command);
+  }
+
+  /** Any code is shown (codes are open); a malformed payload is logged and ignored. */
+  private onAlertFrame(frame: Envelope): void {
+    const alert = asAlert(frame.payload);
+    if (!alert) {
+      log.warn("malformed alert ignored", {
+        keys: Object.keys(frame.payload).sort().join(","),
+      });
+      return;
+    }
+    if (alert.active === false) {
+      log.info("agent alert over", { code: alert.code });
+    } else {
+      log.warn("agent alert", { code: alert.code, message: alert.message });
+    }
+    for (const listener of this.alertListeners) listener(alert);
   }
 
   private onHello(frame: Envelope): void {

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentClient } from "./agent/client.ts";
+import { AlertBanner } from "./alerts/AlertBanner.tsx";
+import { useAlerts } from "./alerts/useAlerts.ts";
 import { ConnectionStatus } from "./agent/ConnectionStatus.tsx";
 import { useAgentConnection } from "./agent/useAgentConnection.ts";
 import { ChatInput } from "./conversation/ChatInput.tsx";
@@ -27,6 +29,7 @@ const version: string = import.meta.env.VITE_APP_VERSION ?? "dev";
 export function App({ agent }: { agent: AgentClient }) {
   const connection = useAgentConnection(agent);
   const network = useNetworkStatus();
+  const { alerts, dismiss } = useAlerts(agent);
   const [boot] = useState(() => {
     const search = globalThis.location?.search ?? "";
     const store = browserStore();
@@ -115,6 +118,7 @@ export function App({ agent }: { agent: AgentClient }) {
           <NetworkStatus status={network} />
         </div>
       </header>
+      <AlertBanner alerts={alerts} onDismiss={dismiss} />
       <main className="app-main">
         <ScreenHost
           presence={presence}
