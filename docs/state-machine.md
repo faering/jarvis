@@ -38,6 +38,17 @@ turns from conversation memory are the LLM context. A `degraded` reply (heavy wa
 answered) is spoken as-is and only flagged to the UI.
 `runtime.py` builds it all in the FastAPI lifespan (audio out: `NullSink` off-device).
 
+## Listening (tap to talk)
+`jarvis_agent.ears.MicSource` is the mic's `AudioSource`, attached when the `mic` hardware
+is present. `Runtime.start_listening()` (the app's `listen`, #288, and the wake word, #290)
+sends `Wake`, opens the mic and runs WebRTC VAD on 30 ms frames: speech starts when 80% of
+300 ms is voiced (300 ms before that is kept), and the turn ends after
+`[listening] end_silence_ms` (default 800, `JARVIS_LISTEN_END_SILENCE_MS`) of silence, or
+at `max_utterance_s`. The WAV goes to STT as the `Utterance`; no speech within
+`listen_timeout_s` is a `Cancel`. A press while listening is ignored. The last turn's end
+time and transcript are kept (`MicSource.last_turn`) for continuing a cut-off turn (#294).
+Tune on the Pi with `python -m jarvis_agent.ears --out heard.wav`.
+
 WebSocket (envelope v0, additive): client `say` {text, deep?} and `listen` {} (tap to
 talk, a `Wake`; VAD ends the turn, ADR 0014); agent `state` {state},
 `transcript` {text}, `reply` {delta, done: false, degraded} while streaming, then

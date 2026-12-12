@@ -1,4 +1,5 @@
-"""The validated agent config: hardware, role backends, state store, capabilities, logging.
+"""The validated agent config: hardware, role backends, state store, capabilities, logging,
+listening.
 
 Backends and store reuse ``BackendSettings`` / ``StoreSettings`` as-is, so the layered
 config feeds ``build_backends()`` and ``open_state()`` unchanged.
@@ -9,6 +10,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, PrivateAttr, field_validator
 
 from jarvis_agent.backends.config import BackendSettings
+from jarvis_agent.ears.config import ListenSettings
 from jarvis_agent.hardware import Toggle
 from jarvis_agent.logs.config import LogSettings
 from jarvis_agent.models import Role, RuntimeConfig, load_catalogue, resolve_backends
@@ -60,6 +62,7 @@ class JarvisConfig(BaseModel):
     store: StoreSettings = StoreSettings()
     capabilities: dict[str, CapabilityConfig] = {}
     logging: LogSettings = LogSettings()
+    listening: ListenSettings = ListenSettings()
     # role -> catalogue model id (#56); runtime name -> where it is reached on this device
     models: dict[Role, str] = {}
     runtimes: dict[str, RuntimeConfig] = {}

@@ -74,6 +74,7 @@ agent/src/jarvis_agent/
   capabilities/  manifests + providers              hardware/      device probes (Pi-only drivers)
   config/        layered config; profiles/ (TOML)   store/         local state (SQLite)
   speech/        speech output queue                logs/          logging (docs/logging.md)
+  ears/          mic capture + VAD (listening)
 frontend/src/    the app: agent client, presence screens, conversation, logging
 frontend/src-tauri/  the app's Rust side (window, log file)
 packages/        shared TypeScript: protocol (the WebSocket schema), config

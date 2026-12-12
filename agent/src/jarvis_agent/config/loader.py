@@ -42,6 +42,8 @@ ENV_KEYS: dict[str, tuple[str, ...]] = {
     "JARVIS_LOG_DIR": ("logging", "dir"),
     "JARVIS_LOG_LEVEL": ("logging", "level"),
     "JARVIS_TRACING": ("logging", "tracing"),
+    "JARVIS_LISTEN_END_SILENCE_MS": ("listening", "end_silence_ms"),
+    "JARVIS_MIC_DEVICE": ("listening", "mic_device"),
 }
 ENV_PREFIXES = {"JARVIS_HW_": "hardware", "JARVIS_CAP_": "capabilities", "JARVIS_MODEL_": "models"}
 RUNTIME_ENV = {"_URL": "base_url", "_API_KEY": "api_key"}  # JARVIS_RUNTIME_<NAME><suffix>
