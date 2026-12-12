@@ -6,6 +6,8 @@ import { ChatInput } from "./conversation/ChatInput.tsx";
 import { isTypingKey } from "./conversation/keys.ts";
 import { useConversation } from "./conversation/useConversation.ts";
 import { DemoDriver } from "./presence/demoDriver.ts";
+import { NetworkStatus } from "./network/NetworkStatus.tsx";
+import { useNetworkStatus } from "./network/useNetworkStatus.ts";
 import { usePresence } from "./presence/usePresence.ts";
 import { ScreenHost } from "./screens/ScreenHost.tsx";
 import {
@@ -23,6 +25,7 @@ const version: string = import.meta.env.VITE_APP_VERSION ?? "dev";
 
 export function App({ agent }: { agent: AgentClient }) {
   const connection = useAgentConnection(agent);
+  const network = useNetworkStatus();
   const [boot] = useState(() => {
     const search = globalThis.location?.search ?? "";
     const store = browserStore();
@@ -96,7 +99,13 @@ export function App({ agent }: { agent: AgentClient }) {
       <header className="app-header">
         <h1>Jarvis</h1>
         <span className="app-version">v{version}</span>
-        <ConnectionStatus snapshot={connection} onRetry={() => agent.retry()} />
+        <div className="status-pills">
+          <ConnectionStatus
+            snapshot={connection}
+            onRetry={() => agent.retry()}
+          />
+          <NetworkStatus status={network} />
+        </div>
       </header>
       <main className="app-main">
         <ScreenHost

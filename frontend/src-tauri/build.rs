@@ -20,7 +20,11 @@ fn main() {
     // Only the webview's own commands, each behind a generated `allow-*` permission that
     // capabilities/default.json grants (ADR 0013).
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&["minimize_window", "restart_app"]),
+        tauri_build::AppManifest::new().commands(&[
+            "minimize_window",
+            "restart_app",
+            "network_status",
+        ]),
     ))
     .expect("failed to run tauri-build");
 }

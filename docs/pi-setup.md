@@ -121,6 +121,9 @@ settings), or on the Pi `sudo docker login ghcr.io` with a `read:packages` PAT. 
   (`associated`, `bssid`, `signal_dbm`, packets moved since the last check, the router's
   `gw_neigh`, `internet`). A router that ignores ping while 1.1.1.1 answers is not down
   (logged once) (#232).
+- **On screen:** below the agent pill, the app shows the Pi's own network from NetworkManager
+  (`Wi-Fi: <name>`, `Wi-Fi: no internet`, `Offline` or `Ethernet`), and logs each change as
+  `network status changed` (`jarvis-logs --component app`) (#229).
 - **Browser:** Chromium uses no keyring (autologin can't unlock one) and saves no passwords
   (#211). Logins in it are only lightly protected on the SD card: don't stay logged in to
   anything sensitive there.

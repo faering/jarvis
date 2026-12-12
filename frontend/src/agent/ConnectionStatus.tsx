@@ -14,7 +14,12 @@ function useCountdown(until: number | null): number | null {
   return until === null ? null : Math.max(0, Math.ceil((until - now) / 1000));
 }
 
+/** Prefixed, so it can't be confused with the network pill below it. */
 function label(snapshot: AgentSnapshot, countdown: number | null): string {
+  return `Agent: ${state(snapshot, countdown)}`;
+}
+
+function state(snapshot: AgentSnapshot, countdown: number | null): string {
   switch (snapshot.state) {
     case "connecting":
       return "Connecting…";
