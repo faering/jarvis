@@ -62,7 +62,7 @@ repos:
 
   # ---- Conventional Commits ----------------------------------------------
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: 3f5ccc87b27966d9ed21cf5ea8ec2fba38ca65ce # frozen: v4.19.0
+    rev: fb3d172721d67324b2b85cce07abe9caa3cea492 # frozen: v4.20.1
     hooks:
       - id: commitizen
         stages: [commit-msg]
