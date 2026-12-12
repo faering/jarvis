@@ -172,6 +172,22 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "listen"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/listen"
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -395,6 +411,13 @@
           "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"
         }
       ]
+    },
+    "listen": {
+      "description": "app -> agent: start listening, as a tap to talk (ADR 0014). Same as the wake word: a barge-in if Jarvis is speaking; voice activity detection ends the turn. An older agent answers error unknown_type.",
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "examples": [{}]
     }
   }
 }

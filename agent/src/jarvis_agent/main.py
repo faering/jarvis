@@ -17,6 +17,7 @@ from jarvis_agent.loop import (
     StateChanged,
     Transcript,
     VoiceLoop,
+    Wake,
 )
 from jarvis_agent.runtime import Runtime, lifespan
 from jarvis_agent.version import BuildInfo, build_info
@@ -90,6 +91,8 @@ def _handle(raw: str, loop: VoiceLoop | None) -> protocol.Envelope | None:
             return protocol.pong(request)
         case "say":
             return _say(request, loop)
+        case "listen":
+            return _listen(request, loop)
         case _:
             return protocol.error("unknown_type", f"unknown type {request.type!r}", request.id)
 
@@ -111,6 +114,23 @@ def _say(request: protocol.Envelope, loop: VoiceLoop | None) -> protocol.Envelop
             log.warning("say refused: loop busy", extra=kv(trace_id=trace_id))
             message = "too many requests are waiting; try again"
             return protocol.error("busy", message, request.id, trace_id=trace_id)
+    return None
+
+
+def _listen(request: protocol.Envelope, loop: VoiceLoop | None) -> protocol.Envelope | None:
+    """Tap to talk (ADR 0014): start listening, like the wake word. The payload is empty;
+    unknown fields are ignored (additive). Voice activity detection ends the turn.
+
+    TODO(#287): call the loop's ``start_listening()`` once it lands; until then this feeds
+    the ``Wake`` source event directly (the loop logs the turn's source as ``wake_word``)."""
+    if loop is None:
+        log.warning("listen refused: no voice loop")
+        return protocol.error("unavailable", "the voice loop is not running", request.id)
+    try:
+        loop.submit(Wake())
+    except LoopBusy:
+        log.warning("listen refused: loop busy")
+        return protocol.error("busy", "too many requests are waiting; try again", request.id)
     return None
 
 

@@ -9,6 +9,7 @@ import {
   ENVELOPE_KEYS,
   envelope,
   isMessageType,
+  listen,
   MESSAGE_TYPES,
   parseEnvelope,
   PROTOCOL_VERSION,
@@ -199,4 +200,18 @@ describe("asCommand", () => {
       expect(asCommand(payload)).toBeNull();
     },
   );
+});
+
+describe("listen", () => {
+  it("builds a listen frame the schema routes, with the schema's empty payload", () => {
+    const built = listen("l-1");
+    expect(built).toEqual({
+      v: PROTOCOL_VERSION,
+      type: "listen",
+      id: "l-1",
+      payload: {},
+    });
+    expect(def("listen").examples).toContainEqual(built.payload);
+    expect(def("listen").required).toEqual([]);
+  });
 });
