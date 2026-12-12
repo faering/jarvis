@@ -20,6 +20,7 @@ To change one, add a new ADR that supersedes it and update the old one's status.
 | [0013](0013-agent-decides-app-executes.md) | The agent decides, the app executes: `command` messages from a closed list (initial: fixed phrases, #223) | Accepted |
 | [0014](0014-tap-to-talk-listen-message.md) | Tap to talk: a `listen` message (app to agent) starts listening, VAD ends the turn | Accepted |
 | [0015](0015-turn-tracing-spans-in-the-log.md) | Turn tracing: OTel-shaped spans written as log records, no SDK yet (interim until the observability hub) | Accepted |
+| [0016](0016-mic-capture-and-vad.md) | Mic capture with sounddevice, end of turn with WebRTC VAD (Silero as the upgrade, #308) | Accepted |
 
 Template:
 
