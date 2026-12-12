@@ -1,0 +1,43 @@
+name: board-status
+
+# One owner for the Project board's Status (#174): keeps the `status:*` labels and the
+# board's Status (and a closed item's Target date) in step. Rules and setup:
+# docs/board-status.md. Replaces the board's built-in "Item closed", "Item reopened" and
+# "Pull request linked to issue" workflows (turn those off; keep "Auto-add").
+#
+# Labels are written with GITHUB_TOKEN, so they never retrigger this workflow. The board
+# is user-owned, which GITHUB_TOKEN can't reach: that needs the PROJECT_TOKEN secret.
+on:
+  issues:
+    types: [closed, reopened, labeled]
+  # _target: runs main's workflow and script with secrets; it never checks out PR code.
+  pull_request_target:
+    types: [opened, reopened, edited, ready_for_review, converted_to_draft, closed]
+  schedule:
+    - cron: "17 4 * * *" # daily safety net for anything an event missed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: board-status-${{ github.event.issue.number || github.event.pull_request.number || 'reconcile' }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Only status labels matter; skip the run for every other label.
+    if: github.event.action != 'labeled' || startsWith(github.event.label.name, 'status:')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/board
+      - name: sync labels and board
+        env:
+          REPO_TOKEN: ${{ github.token }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          MODE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'reconcile' || 'event' }}
+        run: python3 scripts/board/board_status.py "$MODE"

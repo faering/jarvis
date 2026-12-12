@@ -29,13 +29,17 @@ GitHub MCP** (`mcp__github__*`), not `gh` (see [[reference-github-token-split]] 
    (the `prune-branches` skill; deletes only branches of merged PRs).
    (Push auth uses the local credential helper: `git config --local
    credential.https://github.com.helper '!gh auth git-credential'`.)
-4. **Move the board card to In Progress** - `projects_write update_project_item`
+4. **Reconcile the board first** (safety net for anything the `board-status` workflow
+   missed: closed issues to Done, labels, close dates; [docs/board-status.md](../../../docs/board-status.md)):
+   `python3 scripts/board/board_status.py reconcile` (uses `GH_TOKEN` + `GITHUB_PAT`; add
+   `--dry-run` to preview). Mention what it fixed, if anything.
+5. **Move the board card to In Progress** - `projects_write update_project_item`
    (owner `faering`, project 3), resolving the item by `item_owner/item_repo/issue_number`:
    `updated_field {"name":"Status","value":"In Progress"}`. Also flip the issue's
    `status:*` label to `status:in-progress` via `issue_write update`.
-5. **Self-assign** - `issue_write update` with `assignees: ["faering"]` (confirm the login
+6. **Self-assign** - `issue_write update` with `assignees: ["faering"]` (confirm the login
    with `get_me` if unsure).
-6. **Roadmap** - per the `roadmap` skill (rule 4): `Start date` = today, `Sprint` = current
+7. **Roadmap** - per the `roadmap` skill (rule 4): `Start date` = today, `Sprint` = current
    sprint, a provisional `Target date` if none is set, and a milestone if it has none
    (rule 7). Tell the user the target and milestone you picked so they can be challenged.
 
@@ -45,5 +49,5 @@ finish with the `open-pr` skill (PR body carries `Closes #<n>`; **rebase-only** 
 attribution lines).
 
 ## Notes
-- Don't set the card to **Done** by hand - the PR closing the issue drives that (a board
-  workflow moves closed issues to Done).
+- Don't set the card to **Done** by hand - the PR closing the issue drives that (the
+  `board-status` workflow moves closed issues to Done and sets their Target date).
