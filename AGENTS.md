@@ -176,8 +176,8 @@ Unset `VITE_APP_VERSION` → `vite.config.ts` runs `scripts/version.sh app` itse
 - **The delivery chain:** code changes → commits → pull requests → issues → milestones →
   releases → deployments → operations ([picture](docs/understand/delivery-chain.md)).
   **A milestone is a goal marker** ("Ears"), not a release; **a release is cut by choosing
-  which reached milestones ship** ("Jarvis 2 - <codename>"). Tooling still assumes one
-  milestone per release until #317.
+  which reached milestones ship** ("Jarvis 2 - <codename>", `jarvis-release draft
+  --milestone A --milestone B`; number and codename live in `releases/jarvis-N.toml`).
 - Work items live in **GitHub** (source of truth), mirrored locally in `github-issues.json`.
   Full Agile hierarchy: Epic → Feature → Story → Task, plus Bug.
 - Type/priority/status are modeled with labels (native Issue Types are org-only); a GitHub

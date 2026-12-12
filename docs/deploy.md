@@ -95,29 +95,35 @@ flowchart LR
   not in `jarvis-log`, so it can't write or delete logs.
 
 ## Cut a Jarvis release
-A Jarvis release ("Jarvis N - <Codename>", tag `jarvis-vN.M`) pins a tested pair of
-component releases for a milestone (#162). Components keep releasing and deploying on their
-own in between. `jarvis-vN.0` is the first set for milestone N; `N.1`, `N.2`, … are later
-tested sets with the same codename.
+Milestones are goals ("Ears", "Observatory"); a Jarvis release ("Jarvis N - <Codename>",
+tag `jarvis-vN.M`) is cut by choosing which reached milestones ship, and pins a tested pair
+of component releases (#162, #317). The number, codename and milestones live in the manifest
+`releases/jarvis-N.toml`, never in milestone titles. Components keep releasing and deploying
+on their own in between. `jarvis-vN.0` is the first set of Jarvis N; `N.1`, `N.2`, … are
+later tested sets with the same codename and milestones.
 
-1. Close the milestone's issues (or move the leftovers to the next one), merge the component
-   release PRs you want in the set, and wait for their artifacts (`manifest.json` on each
-   release).
+1. Close the chosen milestones' issues (or move the leftovers to another milestone), merge
+   the component release PRs you want in the set, and wait for their artifacts
+   (`manifest.json` on each release).
 2. Draft on a branch (agent and app default to the newest complete releases):
    ```sh
-   git switch -c release/jarvis-1 origin/main
-   scripts/release/jarvis-release draft --milestone "Jarvis 1: Lives on the Pi" \
-     --codename "Captain America"        # optional: --agent 0.4.0 --app 0.1.1
+   git switch -c release/jarvis-2 origin/main
+   scripts/release/jarvis-release draft --milestone Ears --milestone Observatory \
+     --codename "<name>"        # optional: --agent 0.4.0 --app 0.1.1
    ```
-   This writes `releases/jarvis-1.toml` (the manifest), `releases/jarvis-1.md` (notes from
-   the milestone's closed issues, plus every non-chore commit since the previous Jarvis
-   release, grouped Agent / App / Pi and repo) and the README roadmap block, and warns about
-   open issues. Where changes are recorded: agent and app changes in their `CHANGELOG.md`;
-   everything else (Pi setup, deploy, CI, protocol, docs) only in the Jarvis release notes.
+   The number is the next free one (or the pending draft's); `--number 1` drafts Jarvis 1.1
+   with Jarvis 1's milestones. A milestone another Jarvis number shipped is refused. This
+   writes `releases/jarvis-2.toml` (the manifest), `releases/jarvis-2.md` (notes from each
+   milestone's closed issues, a section per milestone, plus every non-chore commit since the
+   previous Jarvis release, grouped Agent / App / Pi and repo) and the README roadmap block
+   (each milestone with its due date, progress and the release that shipped it), and warns
+   about open issues. Where changes are recorded: agent and app changes in their
+   `CHANGELOG.md`; everything else (Pi setup, deploy, CI, protocol, docs) only in the Jarvis
+   release notes.
 3. Edit the notes if needed; never write "closes/fixes #n" (CI refuses closing keywords).
-   Commit with `cz commit` (`chore(repo): release Jarvis 1 - Captain America`), push, open
-   a PR. Its `jarvis release (pinned set)` check validates the manifest, the compatibility
-   gate and the integration test on exactly the published agent image x the released app.
-4. Merge. `jarvis-release.yml` waits for `ci-ok` on main, tags `jarvis-v1.0`, publishes the
-   release with the notes and manifest, marks it **Latest** and closes the milestone.
+   Commit with `cz commit` (`chore(repo): release Jarvis 2 - <name>`), push, open a PR. Its
+   `jarvis release (pinned set)` check validates the manifest, the compatibility gate and the
+   integration test on exactly the published agent image x the released app.
+4. Merge. `jarvis-release.yml` waits for `ci-ok` on main, tags `jarvis-v2.0`, publishes the
+   release with the notes and manifest, marks it **Latest** and closes its milestones.
    Component releases published later don't take Latest from it.

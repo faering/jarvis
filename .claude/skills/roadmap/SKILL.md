@@ -16,17 +16,18 @@ reads via GraphQL with `GITHUB_PAT`).
 | `Start date` | DATE | work actually started (set by `start-issue`) or planned start |
 | `Target date` | DATE | planned finish; on close, the **actual** close date |
 | `Sprint` | iteration (14d) | the sprint the item lands in |
-| Milestone | repo milestone (one per issue), with a due date | the **Jarvis release** the item ships in |
+| Milestone | repo milestone (one per issue), with a due date | the **goal** the item counts toward |
 
 The Roadmap view must use Start/Target date for its bars and show milestones as markers:
 one-time UI settings (view menu → Date fields, and → Markers → Milestones); the API can't
 set them.
 
-**One milestone = one Jarvis release** (#162): `Jarvis N: <outcome>` ("Jarvis 1: Lives on
-the Pi"), an outcome you could demo. The description holds the outcome and, once the user
-names it, `Codename: <Marvel/DC superhero>.` (read by `jarvis-release`). Jarvis releases
-(tag `jarvis-vN.M`) pin a tested set of independently released components (ADR 0004) in
-`releases/jarvis-N.toml`.
+**A milestone is a goal, not a release** (#317): titled by the goal only ("Ears",
+"Observatory"), an outcome you could demo; the description holds the outcome. **A Jarvis
+release picks which reached milestones ship** ("Jarvis 2 - <Codename>", tag `jarvis-vN.M`):
+the number, codename (a Marvel/DC superhero, the user's pick), milestones and the tested set
+of independently released components (ADR 0004) live in `releases/jarvis-N.toml`, never in
+milestone titles. ("Jarvis 1: Lives on the Pi" keeps its old title.)
 The plan is **derived from the issues**, never hand-written: features/stories → Added,
 bugs → Fixed, `change:changed` / `change:deprecated` labels → Changed / Deprecated.
 
@@ -60,16 +61,15 @@ bugs → Fixed, `change:changed` / `change:deprecated` labels → Changed / Depr
 - **`show [epic|sprint|milestone]`** - text timeline: per milestone (due date, closed/total),
   then per epic, children with start → target, status, overdue/overrun flag.
 - **`milestones`** - list open milestones: due date, progress, overruns, items missing one.
-- **`milestone add <title> <due> <outcome>`** - propose, then create on OK.
-- **`plan-release <milestone>`** - the derived Added/Changed/Deprecated/Fixed list for a
-  milestone, for review. To cut the release, use the `jarvis-release` skill. Before the milestone is done, list its open
-  and closed issues by those rules (open ones marked). To cut it, follow
-  [docs/deploy.md "Cut a Jarvis release"](../../../docs/deploy.md#cut-a-jarvis-release):
-  `scripts/release/jarvis-release draft --milestone "<title>" --codename "<name>"` writes
-  `releases/jarvis-N.toml` + `.md` (closed issues only) and the README roadmap block; ask the
-  user for the codename if the milestone has none, and never merge the release PR.
-- **README roadmap** - `sync` also runs `scripts/release/jarvis-release readme --check`; if
-  the milestones changed (title, due date, codename, closed), regenerate the block with
+- **`milestone add <goal> <due> <outcome>`** - propose, then create on OK (title = the goal only).
+- **`plan-release <milestone...>`** - the derived Added/Changed/Deprecated/Fixed list per
+  milestone, for review (open issues marked). To cut the release, use the `jarvis-release`
+  skill ([docs/deploy.md "Cut a Jarvis release"](../../../docs/deploy.md#cut-a-jarvis-release)):
+  `scripts/release/jarvis-release draft --milestone "<goal>" [--milestone ...] --codename
+  "<name>"`. Ask the user which milestones ship and the codename; never merge the release PR.
+- **README roadmap** - `sync` also runs `scripts/release/jarvis-release readme --check`; it
+  shows each milestone (goal, due date, closed/total issues) under the release that shipped
+  it. If it's stale (milestones or progress changed), regenerate it with
   `scripts/release/jarvis-release readme` in a PR.
 
 ## How
@@ -91,7 +91,7 @@ Write dates in bulk with `projects_write update_project_items`
 Milestones (repo REST, the `gh` token is enough):
 ```bash
 gh api repos/faering/jarvis/milestones -q '.[]|{number,title,due_on,open_issues,closed_issues}'
-gh api repos/faering/jarvis/milestones -f title='Jarvis lives on the Pi' \
+gh api repos/faering/jarvis/milestones -f title='Ears' \
   -f due_on=2026-10-11T23:59:59Z -f description='<outcome, one line>'
 ```
 Assign with MCP `issue_write update` (`milestone: <number>`).

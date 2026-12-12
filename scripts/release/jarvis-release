@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Named Jarvis releases (#162): a tested set of component releases per milestone.
+"""Named Jarvis releases (#162): a tested set of component releases that ships milestones.
 
-A release PR adds releases/jarvis-N.toml (the manifest) and releases/jarvis-N.md (the
-notes); CI runs the integration test against exactly the pinned, published versions, and
+A milestone is a goal ("Ears"); a release ("Jarvis 2 - <Codename>") is cut by choosing which
+milestones ship (#317). A release PR adds releases/jarvis-N.toml (the manifest: number,
+codename, milestones, components) and releases/jarvis-N.md (the notes); CI runs the
+integration test against exactly the pinned, published versions, and
 .github/workflows/jarvis-release.yml tags jarvis-vN.M and publishes the release on merge.
 
 Usage (docs/deploy.md, "Cut a Jarvis release"):
-  jarvis-release draft --milestone "Jarvis 1: Lives on the Pi" [--codename NAME]
-                       [--agent X.Y.Z] [--app X.Y.Z]
+  jarvis-release draft --milestone Ears [--milestone Observatory ...] [--codename NAME]
+                       [--number N] [--agent X.Y.Z] [--app X.Y.Z]
       write the manifest + notes (agent/app default to the latest published releases)
-      and refresh the README roadmap block
+      and refresh the README roadmap block. N defaults to the next number (or the pending
+      draft); --number of a released Jarvis drafts its next minor (N.1) with its milestones.
   jarvis-release notes releases/jarvis-N.toml      re-render the notes to stdout
   jarvis-release check releases/jarvis-N.toml [--published]
       validate the manifest + notes offline (git tags); --published also checks the
-      component releases and the milestone on GitHub. Prints KEY=VALUE lines for CI.
+      component releases and the milestones on GitHub. Prints KEY=VALUE lines for CI.
   jarvis-release pending                            manifests whose tag doesn't exist yet
   jarvis-release readme [--check]                   regenerate the README roadmap block
 
@@ -37,7 +40,8 @@ from pathlib import Path
 ROOT = Path(os.environ.get("JARVIS_ROOT") or Path(__file__).resolve().parent.parent.parent)
 COMPONENTS = {"agent": "agent", "app": "frontend"}  # component -> path (its CHANGELOG.md)
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
-MILESTONE_TITLE = re.compile(r"^Jarvis (\d+): (.+)$")
+# Milestones were titled "Jarvis N: <goal>" (Jarvis 1 still is); now they are the goal only.
+LEGACY_TITLE = re.compile(r"^Jarvis \d+: (.+)$")
 JARVIS_TAG = re.compile(r"^jarvis-v(\d+)\.(\d+)$")
 START = "<!-- roadmap:start -->"
 END = "<!-- roadmap:end -->"
@@ -82,11 +86,28 @@ def milestones() -> list[dict]:
     )
 
 
-def milestone(title: str) -> dict:
-    for m in milestones():
+def goal(title: str) -> str:
+    """A milestone's goal: its title without a legacy "Jarvis N: " prefix."""
+    m = LEGACY_TITLE.match(title)
+    return m.group(1) if m else title
+
+
+def find_milestone(mss: list[dict], title: str) -> dict | None:
+    """The milestone titled ``title``, also across a rename ("Jarvis 2: Ears" <-> "Ears")."""
+    for m in mss:
         if m["title"] == title:
             return m
-    raise Error(f"no milestone titled {title!r} in {repo()}")
+    for m in mss:
+        if goal(m["title"]) == goal(title):
+            return m
+    return None
+
+
+def milestone(mss: list[dict], title: str) -> dict:
+    m = find_milestone(mss, title)
+    if m is None:
+        raise Error(f"no milestone titled {title!r} in {repo()}")
+    return m
 
 
 def milestone_issues(number: int) -> list[dict]:
@@ -149,7 +170,7 @@ class Manifest:
     number: int
     version: str  # "N.M" -> tag jarvis-vN.M
     codename: str
-    milestone: str
+    milestones: tuple[str, ...]  # the milestones this release ships
     agent: str
     app: str
 
@@ -167,16 +188,16 @@ class Manifest:
         return f"Jarvis {n} - {self.codename}"
 
     def dumps(self) -> str:
-        s = lambda v: json.dumps(v, ensure_ascii=False)  # noqa: E731 (TOML basic string)
+        s = lambda v: json.dumps(v, ensure_ascii=False)  # noqa: E731 (TOML basic string/array)
         return (
-            "# Jarvis release manifest (#162): the tested set this release pins.\n"
-            "# Drafted by scripts/release/jarvis-release; CI on the release PR runs the\n"
-            "# integration test against exactly these published versions. Models are pinned\n"
-            "# through the agent's model catalogue (ADR 0012).\n"
+            "# Jarvis release manifest (#162): the tested set this release pins, and the\n"
+            "# milestones it ships (#317). Drafted by scripts/release/jarvis-release; CI on the\n"
+            "# release PR runs the integration test against exactly these published versions.\n"
+            "# Models are pinned through the agent's model catalogue (ADR 0012).\n"
             f"number = {self.number}\n"
             f"version = {s(self.version)}  # tag jarvis-v{self.version}\n"
             f"codename = {s(self.codename)}\n"
-            f"milestone = {s(self.milestone)}\n"
+            f"milestones = {s(list(self.milestones))}\n"
             "\n[components]\n"
             f"agent = {s(self.agent)}\n"
             f"app = {s(self.app)}\n"
@@ -201,13 +222,23 @@ def parse_manifest(text: str, name: str = "manifest") -> Manifest:
         problems.append('version must be "N.M"')
     elif isinstance(number, int) and int(version.split(".")[0]) != number:
         problems.append(f"version {version} does not start with number {number}")
-    for key in ("codename", "milestone"):
-        if not isinstance(data.get(key), str) or not data[key].strip():
-            problems.append(f"{key} must be a non-empty string")
-    if isinstance(data.get("milestone"), str):
-        m = MILESTONE_TITLE.match(data["milestone"])
-        if not m or (isinstance(number, int) and int(m.group(1)) != number):
-            problems.append(f'milestone must be "Jarvis {number}: <outcome>"')
+    if not isinstance(data.get("codename"), str) or not data["codename"].strip():
+        problems.append("codename must be a non-empty string")
+    # Jarvis 1 was released with one `milestone = "..."`: read it as a one-item list.
+    titles = data.get("milestones")
+    if "milestone" in data:
+        if titles is not None:
+            problems.append("use milestones, not both milestone and milestones")
+        titles = [data["milestone"]]
+    if (
+        not isinstance(titles, list)
+        or not titles
+        or not all(isinstance(t, str) and t.strip() for t in titles)
+    ):
+        problems.append("milestones must be a non-empty list of milestone titles")
+        titles = []
+    elif len({goal(t) for t in titles}) != len(titles):
+        problems.append("milestones lists a milestone twice")
     for c in COMPONENTS:
         if not isinstance(comps.get(c), str) or not SEMVER.match(comps[c]):
             problems.append(f"components.{c} must be a released version X.Y.Z")
@@ -216,9 +247,7 @@ def parse_manifest(text: str, name: str = "manifest") -> Manifest:
         problems.append(f"unknown components: {', '.join(sorted(unknown))}")
     if problems:
         raise Error(f"{name}: " + "; ".join(problems))
-    return Manifest(
-        number, version, data["codename"], data["milestone"], comps["agent"], comps["app"]
-    )
+    return Manifest(number, version, data["codename"], tuple(titles), comps["agent"], comps["app"])
 
 
 def load_manifest(path: Path) -> Manifest:
@@ -253,6 +282,30 @@ def released_minors(number: int, tags: list[str]) -> list[int]:
 def next_version(number: int, tags: list[str]) -> str:
     minors = released_minors(number, tags)
     return f"{number}.{minors[-1] + 1 if minors else 0}"
+
+
+def next_number(manifests: list[Manifest], tags: list[str]) -> int:
+    """The number a new draft gets: the pending (untagged) one, else one past the newest."""
+    numbers = {m.number for m in manifests}
+    numbers |= {int(JARVIS_TAG.match(t).group(1)) for t in tags if JARVIS_TAG.match(t)}
+    top = max(numbers, default=0)
+    pending = [m for m in manifests if m.number == top and m.tag not in tags]
+    return top if pending else top + 1
+
+
+def clashes(man: Manifest, others: list[Manifest]) -> list[str]:
+    """What another Jarvis number already owns: its codename or a milestone it shipped."""
+    problems = []
+    for o in others:
+        if o.number == man.number:
+            continue
+        if o.codename.casefold() == man.codename.casefold():
+            problems.append(f"codename {man.codename!r} is already Jarvis {o.number}'s")
+        shipped = {goal(t) for t in o.milestones}
+        for t in man.milestones:
+            if goal(t) in shipped:
+                problems.append(f"milestone {t!r} already ships in Jarvis {o.number}")
+    return problems
 
 
 # --- notes ------------------------------------------------------------------------------
@@ -294,12 +347,6 @@ def outcome(description: str | None) -> str:
     """The milestone description without its Codename:/Components: bookkeeping."""
     text = re.split(r"\s*\b(?:Codename|Components):", description or "")[0]
     return text.strip()
-
-
-def milestone_codename(description: str | None) -> str | None:
-    m = re.search(r"\bCodename:\s*([^.\n]+)", description or "")
-    name = m.group(1).strip() if m else ""
-    return None if not name or name.lower().startswith("to be") else name
 
 
 # Where a change is recorded besides the Jarvis release: its component's CHANGELOG, or
@@ -372,17 +419,34 @@ def render_changes(changes: list[Change], since: str | None) -> list[str]:
     return lines
 
 
+def render_sections(issues: list[dict], heading: str) -> list[str]:
+    """The milestone's closed, user-facing issues as Added/Changed/Deprecated/Fixed."""
+    grouped: dict[str, list[str]] = {s: [] for s in SECTIONS}
+    for i in sorted(issues, key=lambda i: i["number"]):
+        sec = section(i)
+        if i["state"] != "closed" or i.get("state_reason") == "not_planned" or not sec:
+            continue
+        grouped[sec].append(f"- {plain(i['title'])} ([#{i['number']}]({i['html_url']}))")
+    lines = []
+    for sec in SECTIONS:
+        if grouped[sec]:
+            lines += ["", f"{heading} {sec}", *grouped[sec]]
+    return lines
+
+
 def render_notes(
     man: Manifest,
-    ms: dict,
-    issues: list[dict],
+    shipped: list[tuple[dict, list[dict]]],
     previous: Manifest | None = None,
     changes: tuple[list[Change], str | None] | None = None,
 ) -> str:
+    """The release notes; ``shipped`` is (milestone, its issues) per milestone it ships.
+    One milestone keeps the Jarvis 1 layout; several get a section each."""
     r = repo()
-    lines = [f"**{man.title}**: {MILESTONE_TITLE.match(man.milestone).group(2)}", ""]
-    if outcome(ms.get("description")):
-        lines += [defuse(outcome(ms.get("description"))), ""]
+    lines = [f"**{man.title}**: {', '.join(goal(ms['title']) for ms, _ in shipped)}", ""]
+    single = len(shipped) == 1
+    if single and outcome(shipped[0][0].get("description")):
+        lines += [defuse(outcome(shipped[0][0].get("description"))), ""]
     lines += ["| Component | Version | Changelog |", "|---|---|---|"]
     for comp, path in COMPONENTS.items():
         v = getattr(man, comp)
@@ -393,20 +457,20 @@ def render_notes(
             f"| {comp} | [{shown}](https://github.com/{r}/releases/tag/{tag}) "
             f"| [CHANGELOG](https://github.com/{r}/blob/{tag}/{path}/CHANGELOG.md) |"
         )
-    grouped: dict[str, list[str]] = {s: [] for s in SECTIONS}
-    for i in sorted(issues, key=lambda i: i["number"]):
-        sec = section(i)
-        if i["state"] != "closed" or i.get("state_reason") == "not_planned" or not sec:
+    for ms, issues in shipped:
+        if single:
+            lines += render_sections(issues, "##")
             continue
-        grouped[sec].append(f"- {plain(i['title'])} ([#{i['number']}]({i['html_url']}))")
-    for sec in SECTIONS:
-        if grouped[sec]:
-            lines += ["", f"## {sec}", *grouped[sec]]
+        lines += ["", f"## {goal(ms['title'])}"]
+        if outcome(ms.get("description")):
+            lines += ["", defuse(outcome(ms.get("description")))]
+        lines += render_sections(issues, "###")
     if changes is not None:
         lines += render_changes(*changes)
+    links = ", ".join(f"[{ms['title']}]({ms.get('html_url', '')})" for ms, _ in shipped)
     lines += [
         "",
-        f"Milestone: [{man.milestone}]({ms.get('html_url', '')}). "
+        f"{'Milestone' if single else 'Milestones'}: {links}. "
         "Manifest attached; component fixes keep shipping between Jarvis releases.",
     ]
     return "\n".join(lines) + "\n"
@@ -416,29 +480,57 @@ def open_issues(issues: list[dict]) -> list[dict]:
     return [i for i in issues if i["state"] == "open"]
 
 
+def shipped_milestones(man: Manifest, mss: list[dict]) -> list[tuple[dict, list[dict]]]:
+    out = []
+    for t in man.milestones:
+        ms = milestone(mss, t)
+        out.append((ms, milestone_issues(ms["number"])))
+    return out
+
+
 # --- README roadmap block -----------------------------------------------------------------
 
 
+def mermaid_text(text: str) -> str:
+    return text.replace(":", " -").replace("#", "").strip()
+
+
+def milestone_row(ms: dict) -> str:
+    """'    Ears : due 2027-01-31 : 3/12 issues closed' (goal, state or due date, progress)."""
+    if ms["state"] == "closed":
+        status = "done"
+    elif ms.get("due_on"):
+        status = f"due {ms['due_on'][:10]}"
+    else:
+        status = "no due date"
+    row = f"    {mermaid_text(goal(ms['title']))} : {status}"
+    if "open_issues" in ms and "closed_issues" in ms:
+        total = ms["open_issues"] + ms["closed_issues"]
+        row += f" : {ms['closed_issues']}/{total} issues closed"
+    return row
+
+
 def roadmap_block(mss: list[dict], manifests: list[Manifest]) -> str:
-    by_number = {m.number: m for m in manifests}
-    rows = []
-    for ms in mss:
-        m = MILESTONE_TITLE.match(ms["title"])
-        if not m:
-            continue
-        n, goal = int(m.group(1)), m.group(2)
-        man = by_number.get(n)
-        codename = man.codename if man else milestone_codename(ms.get("description"))
-        name = f"Jarvis {n} - {codename or 'TBD'}"  # codename not chosen yet: TBD
-        if man:
-            status = f"released as jarvis-v{man.version}"
-        elif ms["state"] == "closed":
-            status = "done"
-        elif ms.get("due_on"):
-            status = f"due {ms['due_on'][:10]}"
-        else:
-            status = "planned"
-        rows.append((n, f"  {name} : {goal.replace(':', ' -')} : {status}"))
+    """The milestones (goal, due date, progress), grouped by the release that shipped each;
+    the ones no release ships yet last, by due date."""
+    lines = []
+    taken: set[int] = set()  # milestone numbers already placed under a release
+    for man in sorted(manifests, key=lambda m: m.number):
+        lines.append(f"  section {mermaid_text(man.title)}, jarvis-v{man.version}")
+        for t in man.milestones:
+            ms = find_milestone(mss, t)
+            if ms is None:  # deleted on GitHub: still shipped
+                lines.append(f"    {mermaid_text(goal(t))} : done")
+                continue
+            taken.add(ms["number"])
+            lines.append(milestone_row(ms))
+    rest = sorted(
+        (ms for ms in mss if ms["number"] not in taken),
+        key=lambda ms: (ms["state"] != "closed", ms.get("due_on") or "9999", ms["number"]),
+    )
+    if rest:
+        lines.append("  section Not released yet")
+        lines += [milestone_row(ms) for ms in rest]
     r = repo()
     return "\n".join(
         [
@@ -447,8 +539,8 @@ def roadmap_block(mss: list[dict], manifests: list[Manifest]) -> str:
             "     releases/*.toml: edit those, not this block. -->",
             "```mermaid",
             "timeline",
-            "  title Jarvis releases",
-            *[row for _, row in sorted(rows)],
+            "  title Jarvis milestones and the releases that ship them",
+            *lines,
             "```",
             "",
             f"See the [milestones](https://github.com/{r}/milestones?state=all) and the "
@@ -469,11 +561,11 @@ def repo_manifests() -> list[Manifest]:
     return [load_manifest(p) for p in sorted((ROOT / "releases").glob("jarvis-*.toml"))]
 
 
-def update_readme(check: bool = False) -> bool:
+def update_readme(check: bool = False, mss: list[dict] | None = None) -> bool:
     """Rewrite the block; with check, only report drift. True if it was up to date."""
     path = ROOT / "README.md"
     old = path.read_text(encoding="utf-8")
-    new = replace_block(old, roadmap_block(milestones(), repo_manifests()))
+    new = replace_block(old, roadmap_block(milestones() if mss is None else mss, repo_manifests()))
     if new != old and not check:
         path.write_text(new, encoding="utf-8")
     return new == old
@@ -483,28 +575,34 @@ def update_readme(check: bool = False) -> bool:
 
 
 def cmd_draft(a: argparse.Namespace) -> int:
-    m = MILESTONE_TITLE.match(a.milestone)
-    if not m:
-        raise Error('milestone must be titled "Jarvis N: <outcome>"')
-    number = int(m.group(1))
-    ms = milestone(a.milestone)
-    path = ROOT / "releases" / f"jarvis-{number}.toml"
-    existing = load_manifest(path) if path.exists() else None
     rels = releases()
     tags = sorted(
         set(jarvis_tags()) | {r["tag_name"] for r in rels if JARVIS_TAG.match(r["tag_name"])}
     )
+    manifests = repo_manifests()
+    number = a.number or next_number(manifests, tags)
+    path = ROOT / "releases" / f"jarvis-{number}.toml"
+    existing = next((m for m in manifests if m.number == number), None)
     version = next_version(number, tags)
     minors = released_minors(number, tags)
     previous = manifest_at(f"jarvis-v{number}.{minors[-1]}", number) if minors else None
+    mss = milestones()
+    titles = (
+        a.milestone
+        or (previous.milestones if previous else None)
+        or (existing.milestones if existing else None)
+    )
+    if not titles:
+        raise Error("no milestones: pass --milestone (one or more) for what this release ships")
+    shipped_ms = [milestone(mss, t) for t in titles]
+    titles = tuple(dict.fromkeys(ms["title"] for ms in shipped_ms))
     codename = (
         a.codename
         or (previous.codename if previous else None)
         or (existing.codename if existing else None)
-        or milestone_codename(ms.get("description"))
     )
     if not codename:
-        raise Error("no codename: pass --codename (or add 'Codename: X.' to the milestone)")
+        raise Error("no codename: pass --codename")
     if previous and codename != previous.codename:
         raise Error(f"Jarvis {number} is already {previous.codename!r}: one codename per number")
     pins = {}
@@ -514,31 +612,36 @@ def cmd_draft(a: argparse.Namespace) -> int:
             raise Error(f"no published {comp} release; pass --{comp} X.Y.Z")
         if pins[comp] not in published(rels, comp):
             raise Error(f"{comp}-v{pins[comp]} is not a complete published release")
-    man = Manifest(number, version, codename, a.milestone, pins["agent"], pins["app"])
-    issues = milestone_issues(ms["number"])
+    man = Manifest(number, version, codename, titles, pins["agent"], pins["app"])
+    problems = clashes(man, manifests)
+    if problems:
+        raise Error("; ".join(problems))
+    shipped = shipped_milestones(man, mss)
     path.parent.mkdir(exist_ok=True)
     path.write_text(man.dumps(), encoding="utf-8")
     notes = path.with_suffix(".md")
     since = previous_jarvis_tag(before=version)
     changes = (changes_since(since), since)
-    notes.write_text(render_notes(man, ms, issues, previous, changes), encoding="utf-8")
-    update_readme()
+    notes.write_text(render_notes(man, shipped, previous, changes), encoding="utf-8")
+    update_readme(mss=mss)
     print(f"wrote {path.relative_to(ROOT)}, {notes.relative_to(ROOT)} and README.md")
-    print(f"{man.tag}: {man.title} (agent {man.agent}, app {man.app})")
-    for i in open_issues(issues):
-        print(f"warning: #{i['number']} is still open in {a.milestone}: {i['title']}")
+    print(f"{man.tag}: {man.title} ships {', '.join(man.milestones)}")
+    print(f"agent {man.agent}, app {man.app}")
+    for ms, issues in shipped:
+        for i in open_issues(issues):
+            print(f"warning: #{i['number']} is still open in {ms['title']}: {i['title']}")
     return 0
 
 
 def cmd_notes(a: argparse.Namespace) -> int:
     man = load_manifest(Path(a.manifest))
-    ms = milestone(man.milestone)
     previous = (
         manifest_at(f"jarvis-v{man.number}.{man.minor - 1}", man.number) if man.minor else None
     )
     since = previous_jarvis_tag(before=man.version)
     changes = (changes_since(since), since)
-    sys.stdout.write(render_notes(man, ms, milestone_issues(ms["number"]), previous, changes))
+    shipped = shipped_milestones(man, milestones())
+    sys.stdout.write(render_notes(man, shipped, previous, changes))
     return 0
 
 
@@ -555,9 +658,7 @@ def check_manifest(
         problems.append(
             f"version {man.version} skips ahead: the next is {next_version(man.number, tags)}"
         )
-    for o in others:
-        if o.number != man.number and o.codename.casefold() == man.codename.casefold():
-            problems.append(f"codename {man.codename!r} is already Jarvis {o.number}'s")
+    problems += clashes(man, others)
     if notes is None:
         problems.append(f"missing notes file releases/jarvis-{man.number}.md")
     else:
@@ -588,7 +689,7 @@ def cmd_check(a: argparse.Namespace) -> int:
         "TAG": man.tag,
         "TITLE": man.title,
         "NUMBER": str(man.number),
-        "MILESTONE": man.milestone,
+        "MILESTONES": json.dumps(list(man.milestones), ensure_ascii=False),  # JSON list
         "AGENT": man.agent,
         "APP": man.app,
         "NOTES": str(notes_path),
@@ -605,11 +706,12 @@ def cmd_check(a: argparse.Namespace) -> int:
                 problems.append(f"{comp}-v{v}: its manifest.json describes something else")
             env[f"{comp.upper()}_PROTOCOL"] = str(info.get("protocol", "none"))
         try:
-            ms = milestone(man.milestone)
-            for i in open_issues(milestone_issues(ms["number"])):
-                print(
-                    f"::warning::#{i['number']} is still open in {man.milestone}", file=sys.stderr
-                )
+            for ms, issues in shipped_milestones(man, milestones()):
+                for i in open_issues(issues):
+                    print(
+                        f"::warning::#{i['number']} is still open in {ms['title']}",
+                        file=sys.stderr,
+                    )
         except Error as e:
             problems.append(str(e))
     if problems:
@@ -643,8 +745,13 @@ def cmd_readme(a: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="jarvis-release", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
-    d = sub.add_parser("draft", help="write releases/jarvis-N.toml + .md for a milestone")
-    d.add_argument("--milestone", required=True)
+    d = sub.add_parser("draft", help="write releases/jarvis-N.toml + .md for chosen milestones")
+    d.add_argument(
+        "--milestone",
+        action="append",
+        help="a milestone this release ships (repeat for several; a minor reuses N's)",
+    )
+    d.add_argument("--number", type=int, help="Jarvis number (default: next, or the pending)")
     d.add_argument("--codename")
     d.add_argument("--agent", help="agent version (default: latest published)")
     d.add_argument("--app", help="app version (default: latest published)")
