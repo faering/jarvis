@@ -6,6 +6,7 @@ import {
   type AgentClientOptions,
   type AgentSnapshot,
 } from "./client.ts";
+import type { AlertPayload } from "@jarvis/protocol";
 import type { LogRecord } from "../log/format.ts";
 import { configureLogging, setTurn } from "../log/logger.ts";
 
@@ -466,5 +467,62 @@ describe("AgentClient commands", () => {
       await sleep(10);
     expect(find("command received")).toHaveLength(1);
     expect(got).toEqual([]);
+  });
+});
+
+describe("AgentClient alerts", () => {
+  let records: LogRecord[] = [];
+  beforeEach(() => {
+    records = [];
+    configureLogging({ level: "TRACE", sinks: [(r) => records.push(r)] });
+  });
+  afterEach(() => configureLogging({ sinks: [] }));
+
+  const find = (message: string) =>
+    records.filter((r) => r.message === message);
+
+  /** Open a client, send each alert payload, and collect what listeners got. */
+  async function sendAlerts(...payloads: object[]) {
+    const { client, server } = await setup();
+    const got: AlertPayload[] = [];
+    client.onAlert((alert) => got.push(alert));
+    client.start();
+    await waitFor(client, (s) => s.state === "open");
+    for (const payload of payloads) {
+      server.sockets[0]!.send(
+        JSON.stringify({ v: 0, type: "alert", id: null, payload }),
+      );
+    }
+    const handled = () =>
+      find("agent alert").length +
+      find("agent alert over").length +
+      find("malformed alert ignored").length;
+    for (let i = 0; i < 50 && handled() < payloads.length; i++) await sleep(10);
+    return got;
+  }
+
+  it("hands an alert to onAlert listeners and logs it at WARN with its code", async () => {
+    const alert = { code: "log_budget", message: "Logs are at 81%." };
+    expect(await sendAlerts(alert)).toEqual([alert]);
+    expect(find("agent alert")[0]).toMatchObject({ level: "WARN" });
+    expect(find("agent alert")[0]!.attrs).toContain("code=log_budget");
+  });
+
+  it("passes the end of an alert on, logged at INFO", async () => {
+    const over = {
+      code: "log_budget",
+      message: "Logs are at 81%.",
+      active: false,
+    };
+    expect(await sendAlerts(over)).toEqual([over]);
+    expect(find("agent alert over")[0]).toMatchObject({ level: "INFO" });
+  });
+
+  it("logs and ignores a malformed alert", async () => {
+    expect(
+      await sendAlerts({ code: "log_budget" }, { message: "Hi." }),
+    ).toEqual([]);
+    expect(find("malformed alert ignored")).toHaveLength(2);
+    expect(find("malformed alert ignored")[0]).toMatchObject({ level: "WARN" });
   });
 });
