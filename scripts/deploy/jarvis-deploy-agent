@@ -138,17 +138,27 @@ print(json.loads(body)["version"])
   log INFO "$lg" "healthy" version="$want"
 }
 
-# The models this agent is assigned, pulled into the ollama service with the NEW image
-# before it replaces the running agent: a failed download leaves the old agent untouched.
+# The models this agent is assigned, pulled into the model runtimes (ollama for the LLM,
+# speaches for STT) with the NEW image before it replaces the running agent: a failed
+# download leaves the old agent untouched.
 # A compose file from before #159 has no ollama service: then say so and skip (the agent
-# runs without a profile, as before, until setup is re-run).
+# runs without a profile, as before, until setup is re-run). One from #159 but before #286
+# has ollama but no speaches, while the profile assigns an STT model there: refuse, so the
+# Pi never runs an agent whose STT points at nothing.
 pull_models() { # pull_models <env-file>
-  local env="$1"
-  if ! compose "$env" config --services | grep -qx ollama; then
-    log WARN deploy.agent "no ollama service in the compose file; re-run the Pi setup (git pull && sudo scripts/pi/setup.sh)"
+  local env="$1" services
+  local setup="re-run the Pi setup (git pull && sudo scripts/pi/setup.sh)"
+  services="$(compose "$env" config --services)" || return 1
+  if ! grep -qx ollama <<<"$services"; then
+    log WARN deploy.agent "no ollama service in the compose file; $setup"
     return 0
   fi
-  compose "$env" up -d ollama || return 1
+  if ! grep -qx speaches <<<"$services"; then
+    log ERROR deploy.agent "no speaches service (speech-to-text) in the compose file; $setup"
+    return 1
+  fi
+  # --wait: speaches answers only after a few seconds (its healthcheck).
+  compose "$env" up -d --wait ollama speaches || return 1
   compose "$env" run --rm --no-deps -T agent python -m jarvis_agent.models pull --assigned >&2 || return 1
   info "models ready"
 }

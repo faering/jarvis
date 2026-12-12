@@ -25,10 +25,17 @@ services:
     environment:
       # Fixed here (wins over agent.env); JARVIS_LOG_LEVEL may be set in agent.env.
       JARVIS_LOG_DIR: /var/log/jarvis
-      # The device profile: its models (qwen2.5-1.5b on the ollama service below, #159).
+      # The device profile: its models (qwen2.5-1.5b on the ollama service below, #159;
+      # Whisper base.en on the speaches service, #286).
       JARVIS_PROFILE: home
-    # jarvis-log's fixed GID (scripts/pi/setup.sh): write access to the log folder, nothing else.
-    group_add: ["2750"]
+    # jarvis-log's fixed GID (scripts/pi/setup.sh): write access to the log folder. audio
+    # (GID 29 on Raspberry Pi OS and in the image, checked by the setup): the sound devices.
+    group_add: ["2750", "29"]
+    # The sound devices (ADR 0009): the USB mic, and nothing else from the host. "rw" without
+    # "m": ALSA opens the nodes read-write, but the container can't create device nodes.
+    # Docker passes the nodes present when the container is created; plug the mic in first.
+    devices:
+      - /dev/snd:/dev/snd:rw
     ports:
       # Loopback only: the display runs on the same host; no LAN use case yet.
       - "127.0.0.1:8000:8000"
@@ -37,7 +44,7 @@ services:
       # State store (JARVIS_STATE_DB, default /data/jarvis.db): survives redeploys.
       - jarvis-state:/data
       - /var/log/jarvis:/var/log/jarvis
-    depends_on: [ollama]
+    depends_on: [ollama, speaches]
 
   # Local LLM server (docs/models.md). Pinned; reachable only on jarvis-net, no host port.
   # The deploy pulls the models the agent is assigned (models pull --assigned).
@@ -51,9 +58,33 @@ services:
     volumes:
       - ollama-models:/root/.ollama
 
+  # Speech-to-text (faster-whisper, docs/models.md), the dev stack's server without a TTS
+  # voice: the Pi has no speaker yet. Pinned (multi-arch); jarvis-net only, no host port.
+  # The deploy pulls the STT model the agent is assigned, as for ollama.
+  speaches:
+    image: ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cpu
+    restart: unless-stopped
+    environment:
+      # int8: the Systran models ship as float16, which the Pi's CPU can't run natively.
+      WHISPER__COMPUTE_TYPE: int8
+      # Keep the model loaded (default: unload after 5 min idle, then a cold load per turn).
+      STT_MODEL_TTL: "-1"
+      ENABLE_UI: "false"
+      LOG_LEVEL: info
+    networks: [jarvis-net]
+    volumes:
+      - speaches-models:/home/ubuntu/.cache/huggingface/hub
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
 volumes:
   jarvis-state:
   ollama-models:
+  speaches-models:
 
 networks:
   jarvis-net:

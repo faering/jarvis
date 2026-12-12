@@ -25,7 +25,11 @@ case "$1" in
     shift 2
     case "$1" in
       pull) exit 0 ;;
-      config) echo agent && [[ -n "${STUB_NO_OLLAMA:-}" ]] || echo ollama ;; # --services
+      config) # --services
+        echo agent
+        [[ -n "${STUB_NO_OLLAMA:-}" ]] || echo ollama
+        [[ -n "${STUB_NO_OLLAMA:-}${STUB_NO_SPEACHES:-}" ]] || echo speaches
+        ;;
       run) [[ ! -e "$STUB/pullfail" ]] ;; # models pull --assigned
       up) [[ "${!#}" != agent ]] || cp "$env" "$run" ;; # only the agent is tracked
       ps) [[ -f "$run" ]] && echo cid ;;
@@ -174,7 +178,8 @@ ok "agent: failed upgrade keeps state" has "$JARVIS_STATE_DIR/agent.env" AGENT_I
 
 fresh agent-models
 ok "agent: pulls the assigned models before switching" agent 1.0.0 1.0.0
-ok "agent: starts ollama first" grep -q ' up -d ollama$' "$STUB/docker.log"
+ok "agent: starts the model runtimes first and waits for them" \
+  grep -q ' up -d --wait ollama speaches$' "$STUB/docker.log"
 ok "agent: pulls with the new image, not the running agent" \
   grep -q ' run --rm --no-deps -T agent python -m jarvis_agent.models pull --assigned$' "$STUB/docker.log"
 ok "agent: models are pulled before the agent is replaced" \
@@ -188,6 +193,15 @@ rm "$STUB/pullfail"
 fresh agent-old-compose
 ok "agent: a compose file without ollama still deploys" env STUB_NO_OLLAMA=1 bash -c "$(declare -f attest stage agent); agent 1.0.0 1.0.0"
 ok "agent: ... and pulls no models" not grep -q 'pull --assigned' "$STUB/docker.log"
+
+fresh agent-no-speaches
+agent 1.0.0 1.0.0
+: >"$STUB/docker.log"
+ok "agent: ollama without speaches (STT) fails the deploy" \
+  not env STUB_NO_SPEACHES=1 bash -c "$(declare -f attest stage agent); agent 2.0.0 2.0.0"
+ok "agent: ... and says to re-run the setup" logged "no speaches service (speech-to-text) in the compose file; re-run the Pi setup"
+ok "agent: ... and leaves the old agent running" has "$STUB/running.env" AGENT_IMAGE_TAG 1.0.0
+ok "agent: ... and pulls nothing" not grep -q -e 'pull --assigned' -e ' up -d ' "$STUB/docker.log"
 
 fresh agent-provenance
 ok "provenance: a verified image deploys" agent 1.0.0 1.0.0

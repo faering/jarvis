@@ -79,7 +79,7 @@ agent/                    Python: Jarvis core, the deployable agent
     speech/               speech output queue
     store/                local persistent state (SQLite)
     logs/                 logging (docs/logging.md)
-deploy/pi/                the Pi's compose stack (agent + Ollama)
+deploy/pi/                the Pi's compose stack (agent, Ollama, speaches)
 docs/                     architecture, setup, deploy, models, logging; adr/, experiments/
 frontend/                 Tauri app: TS/React UI + src-tauri/ (Rust)
   src/                    agent client, presence screens, conversation, logging

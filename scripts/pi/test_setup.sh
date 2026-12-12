@@ -155,7 +155,7 @@ new_pi() { # new_pi <name>: sets R, S, REPO
   echo "ssh-ed25519 AAAAC3deploy github-deploy" >"$d/deploy.pub"
   printf 'root:x:0:0::/root:/bin/bash\npi:x:1000:1000::/home/pi:/bin/bash\n' >"$S/passwd"
   echo pi >"$S/groups.pi"
-  : >"$S/group"
+  echo "audio:x:29:pi" >"$S/group" # Raspberry Pi OS
   for u in ssh.service avahi-daemon.service avahi-daemon.socket bluetooth.service apt-daily.timer apt-daily-upgrade.timer; do
     echo enabled >"$S/units/$u"
   done
@@ -211,6 +211,13 @@ check "installer installed 755" mode /usr/local/sbin/jarvis-install-app 755
 check "installer is the repo copy" cmp -s "$src/scripts/deploy/jarvis-install-app" "$R/usr/local/sbin/jarvis-install-app"
 check "deploy-agent absent -> notice" grep -q "jarvis-deploy-agent not in this checkout" <<<"$out"
 check "compose file in /opt/jarvis (644)" mode /opt/jarvis/docker-compose.yml 644
+f=/opt/jarvis/docker-compose.yml
+check "compose: the agent gets the sound devices, no mknod" has $f "      - /dev/snd:/dev/snd:rw"
+check "compose: ... and no other device" test "$(grep -c '^      - /dev/' "$R$f")" -eq 1
+check "compose: the agent joins jarvis-log and audio by GID" has $f '    group_add: ["2750", "29"]'
+check "compose: nothing privileged" bash -c "! grep -Eq 'privileged|cap_add|/dev:/dev' '$R$f'"
+check "compose: speaches (STT) has no host port" \
+  bash -c "sed -n '/^  speaches:/,/^[a-z]/p' '$R$f' | grep -q 'image: ghcr.io/speaches-ai/speaches:' && ! sed -n '/^  speaches:/,/^[a-z]/p' '$R$f' | grep -q 'ports:'"
 check "agent.env created empty, 600" bash -c "[[ ! -s '$R/opt/jarvis/agent.env' ]] && [[ \$(stat -c %a '$R/opt/jarvis/agent.env') == 600 ]]"
 check "/var/lib/jarvis is 700" mode /var/lib/jarvis 700
 for d in jarvis jarvis/incoming jarvis/app jarvis/state; do
@@ -417,6 +424,13 @@ echo "jarvis-log:x:1234:" >"$S/group"
 run
 check "fails" test "$rc" -eq 1
 check "says how to fix it" grep -q "groupmod -g 2750 jarvis-log" <<<"$out"
+
+echo "audio with another GID than the compose file's aborts"
+new_pi badaudio
+echo "audio:x:63:" >"$S/group"
+run
+check "fails" test "$rc" -eq 1
+check "says why" grep -q "group audio has GID 63, not 29" <<<"$out"
 
 echo "a download that isn't the pinned key aborts"
 new_pi badkey

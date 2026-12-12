@@ -89,6 +89,11 @@ settings), or on the Pi `sudo docker login ghcr.io` with a `read:packages` PAT. 
 - **Shell:** the prompt shows the git branch (`✗` = uncommitted changes), like the
   devcontainer; `ll` is `ls -la`; `vim` is the editor. Open a new terminal after setup.
 - **Agent config** (API keys, `JARVIS_*`, as in `.env.example`): `sudoedit /opt/jarvis/agent.env`.
+- **Microphone:** the agent gets the Pi's sound devices (`/dev/snd`, `audio` group: the setup
+  checks it is GID 29) and speech-to-text runs in the `speaches` container (#286). Docker
+  hands the agent the devices present when it was created: after plugging the mic in, run
+  `sudo docker compose -f /opt/jarvis/docker-compose.yml --env-file /var/lib/jarvis/agent.env up -d --force-recreate agent`.
+  Check it: `docker exec jarvis-agent-1 python -m jarvis_agent.config` (hardware `mic`).
 - **Logs:** Jarvis's own logs are in `/var/log/jarvis` (90 days, 20 GiB); read them with
   `jarvis-logs` ([logging](logging.md)): `jarvis-logs --since 1h`, `jarvis-logs -f`,
   `jarvis-logs --turn <id>`, `jarvis-logs usage`. Pruning: `systemctl list-timers
