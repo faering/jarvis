@@ -4,8 +4,9 @@ name: CI
 # so adding or skipping jobs never requires editing the branch ruleset.
 #
 # No workflow-level `paths:` filters on purpose - a required check that never runs stays
-# "pending" and blocks the merge. Component jobs instead skip themselves until their code
-# exists (see `detect`), and a skipped job counts as passing in `ci-ok`.
+# "pending" and blocks the merge. Component jobs instead skip themselves (see `detect`) until
+# their code exists, and on PRs that change only docs; a skipped job counts as passing in
+# `ci-ok`. `lint` and `commits` run on every PR, and pushes to main run everything.
 on:
   pull_request:
   push:
@@ -33,6 +34,7 @@ jobs:
       agent: ${{ steps.detect.outputs.agent }}
       app: ${{ steps.detect.outputs.app }}
       release: ${{ steps.detect.outputs.release }}
+      code: ${{ steps.detect.outputs.code }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,11 +45,23 @@ jobs:
         run: |
           echo "agent=$([ -f agent/pyproject.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "app=$([ -f frontend/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          # A Jarvis release PR (#162): the manifests it adds or changes.
+          # Push or dispatch (no PR base): everything runs.
+          code=true
           if [[ -n "$BASE" ]]; then
+            # A Jarvis release PR (#162): the manifests it adds or changes. Keyed on the
+            # .toml, never the notes (releases/*.md), so editing released notes doesn't
+            # re-run `check`; a release PR is never docs-only, as the manifest isn't docs.
             release="$(git diff --name-only --diff-filter=AM "$BASE" HEAD -- 'releases/jarvis-*.toml' | xargs)"
             echo "release=$release" >> "$GITHUB_OUTPUT"
+            # Docs-only PR: every changed path (both sides of a rename) is *.md, docs/** or
+            # .claude/**. The README roadmap block is generated; `lint` still checks it.
+            # (No pipe into `grep -q`: under pipefail its early exit can SIGPIPE git diff.)
+            files="$(git diff --name-only --no-renames "$BASE" HEAD)"
+            if ! grep -vE '\.md$|^docs/|^\.claude/' <<<"$files" >/dev/null; then
+              code=false
+            fi
           fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
 
   lint:
     name: lint (repo hooks)
@@ -90,7 +104,7 @@ jobs:
   agent:
     name: agent (tests, container smoke)
     needs: detect
-    if: needs.detect.outputs.agent == 'true'
+    if: needs.detect.outputs.agent == 'true' && needs.detect.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -113,7 +127,7 @@ jobs:
   app:
     name: app (lint, typecheck, test, build, clippy)
     needs: detect
-    if: needs.detect.outputs.app == 'true'
+    if: needs.detect.outputs.app == 'true' && needs.detect.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -156,7 +170,9 @@ jobs:
   integration:
     name: integration (agent x app, incl. released counterparts)
     needs: detect
-    if: needs.detect.outputs.agent == 'true' && needs.detect.outputs.app == 'true'
+    if: >-
+      needs.detect.outputs.agent == 'true' && needs.detect.outputs.app == 'true'
+      && needs.detect.outputs.code == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
