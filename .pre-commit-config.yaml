@@ -57,6 +57,12 @@ repos:
         # U+00B7 middle dot, U+2014 em dash, U+2013 en dash in UTF-8 (pygrep matches bytes).
         entry: '\xc2\xb7|\xe2\x80\x94|\xe2\x80\x93'
         types: [text]
+      # AGENTS.md Standards: NEVER any AI attribution in a commit message.
+      - id: no-ai-attribution
+        name: no AI attribution in the commit message
+        language: pygrep
+        entry: '(?i)co-authored-by:.*(claude|anthropic)|generated with \[?claude|claude\.com/claude-code|claude\.ai/code/session'
+        stages: [commit-msg]
       - id: eslint
         name: eslint + tsc (JS workspace)
         language: system

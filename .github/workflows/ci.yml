@@ -86,6 +86,16 @@ jobs:
         run: >-
           cz check --rev-range
           ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+      - name: no AI attribution (commits, PR title and body; AGENTS.md Standards)
+        env:
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+          PR_TEXT: ${{ github.event.pull_request.title }} ${{ github.event.pull_request.body }}
+        run: |
+          pattern='co-authored-by:.*(claude|anthropic)|generated with \[?claude|claude\.com/claude-code|claude\.ai/code/session'
+          if { git log --format=%B "$RANGE"; printf '%s\n' "$PR_TEXT"; } | grep -iE "$pattern"; then
+            echo "::error::AI attribution found (see the lines above); remove it."
+            exit 1
+          fi
 
   agent:
     name: agent (tests, container smoke)
