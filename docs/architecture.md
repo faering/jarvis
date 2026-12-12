@@ -50,11 +50,11 @@ capability, not an error.
 
 | Part | Status | Milestone |
 |---|---|---|
-| Raspberry Pi 5 (16GB), AI HAT+ 2 (Hailo-10H) | owned, on the Pi | Jarvis 2: Ears |
-| USB microphone | owned | Jarvis 2: Ears |
+| Raspberry Pi 5 (16GB), AI HAT+ 2 (Hailo-10H) | owned, on the Pi | Ears |
+| USB microphone | owned | Ears |
 | Dev screen: official Raspberry Pi Monitor (HDMI) | owned, development only | - |
-| Handheld screen (under 7", touch), speaker, NVMe SSD (USB 3) | to choose (#279) | Jarvis 4: Mouth |
-| AI Camera (IMX500) | to buy, out of stock | Jarvis 5: Eyes |
+| Handheld screen (under 7", touch), speaker, NVMe SSD (USB 3) | to choose (#279) | Mouth |
+| AI Camera (IMX500) | to buy, out of stock | Eyes |
 | Freenove FNK0115 (ESP32-S3, 5") | owned; no video input, so the wall display (#165), not the Pi's screen | - |
 
 The SSD stays on USB: the HAT takes the Pi 5's only PCIe lane. The HAT needs airflow, so

@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -52,6 +53,17 @@ agent = "0.4.0"
 app = "0.1.1"
 """
 
+# A release after #317: it ships the milestones it lists.
+MANIFEST_2 = """number = 2
+version = "2.0"
+codename = "Thor"
+milestones = ["Ears", "Observatory: logs off the Pi"]
+
+[components]
+agent = "0.4.0"
+app = "0.1.1"
+"""
+
 
 def fake_gh(*args):
     """The gh calls jarvis-release makes, answered from fixtures/github.json."""
@@ -59,8 +71,9 @@ def fake_gh(*args):
         return json.dumps(FIXTURES[f"release download {args[2]}"])
     path = next(a for a in args if a.startswith("repos/")).split("?")[0]
     items = FIXTURES[path]
-    if path.endswith("/issues"):
-        items = [i for i in items if "milestone=1" in " ".join(args)]
+    if path.endswith("/issues"):  # fixture issues without a milestone are milestone 1's
+        number = int(re.search(r"milestone=(\d+)", " ".join(args)).group(1))
+        items = [i for i in items if (i.get("milestone") or {"number": 1})["number"] == number]
     return "".join(json.dumps(i) + "\n" for i in items)
 
 
@@ -121,19 +134,49 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(m.tag, "jarvis-v1.0")
         self.assertEqual(m.title, "Jarvis 1 - Captain America")
 
+    def test_legacy_single_milestone_reads_as_a_list(self):
+        m = jr.parse_manifest(MANIFEST)
+        self.assertEqual(m.milestones, ("Jarvis 1: Lives on the Pi",))
+        self.assertIn('milestones = ["Jarvis 1: Lives on the Pi"]', m.dumps())
+
+    def test_a_release_ships_several_milestones(self):
+        m = jr.parse_manifest(MANIFEST_2)
+        self.assertEqual(m.milestones, ("Ears", "Observatory: logs off the Pi"))
+        self.assertEqual(m.title, "Jarvis 2 - Thor")
+        self.assertEqual(jr.parse_manifest(m.dumps()), m)
+
+    def test_milestones_must_be_a_list_once(self):
+        for bad, msg in (
+            (MANIFEST_2.replace("milestones = [", 'milestone = "x"\nmilestones = ['), "not both"),
+            (MANIFEST_2.replace('["Ears", "Observatory: logs off the Pi"]', "[]"), "non-empty"),
+            (MANIFEST_2.replace('"Observatory: logs off the Pi"', '"Jarvis 9: Ears"'), "twice"),
+            (MANIFEST_2.replace('["Ears", "Observatory: logs off the Pi"]', '"Ears"'), "list"),
+        ):
+            with self.assertRaises(jr.Error) as e:
+                jr.parse_manifest(bad)
+            self.assertIn(msg, str(e.exception))
+
+    def test_goal_drops_the_legacy_prefix(self):
+        self.assertEqual(jr.goal("Jarvis 1: Lives on the Pi"), "Lives on the Pi")
+        self.assertEqual(jr.goal("Observatory: logs off the Pi"), "Observatory: logs off the Pi")
+        mss = FIXTURES["repos/faering/jarvis/milestones"]
+        self.assertEqual(jr.find_milestone(mss, "Jarvis 2: Ears")["number"], 2)  # renamed
+        self.assertEqual(jr.find_milestone(mss, "Lives on the Pi")["number"], 1)  # not yet
+        self.assertIsNone(jr.find_milestone(mss, "Hands"))
+
     def test_minor_release_title_shows_the_version(self):
         m = jr.parse_manifest(MANIFEST.replace('"1.0"', '"1.1"'))
         self.assertEqual(m.title, "Jarvis 1.1 - Captain America")
 
     def test_invalid_manifest_lists_every_problem(self):
         bad = MANIFEST.replace('"1.0"', '"2.0"').replace('"0.4.0"', '"latest"')
-        bad = bad.replace("Jarvis 1:", "Jarvis 3:")
+        bad = bad.replace('codename = "Captain America"', 'codename = ""')
         with self.assertRaises(jr.Error) as e:
             jr.parse_manifest(bad)
         msg = str(e.exception)
         self.assertIn("does not start with number 1", msg)
         self.assertIn("components.agent", msg)
-        self.assertIn('"Jarvis 1: <outcome>"', msg)
+        self.assertIn("codename", msg)
 
     def test_invalid_toml(self):
         with self.assertRaises(jr.Error):
@@ -145,17 +188,42 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(jr.next_version(2, tags), "2.1")
         self.assertEqual(jr.next_version(3, tags), "3.0")
 
+    def test_next_number_is_the_pending_draft_or_one_past_the_newest(self):
+        one, two = jr.parse_manifest(MANIFEST), jr.parse_manifest(MANIFEST_2)
+        self.assertEqual(jr.next_number([], []), 1)
+        self.assertEqual(jr.next_number([one], []), 1)  # drafted, not tagged: redraft
+        self.assertEqual(jr.next_number([one], ["jarvis-v1.0"]), 2)
+        self.assertEqual(jr.next_number([one, two], ["jarvis-v1.0"]), 2)
+        self.assertEqual(jr.next_number([one, two], ["jarvis-v1.0", "jarvis-v2.0"]), 3)
+
+    def test_clashes_codename_and_shipped_milestones(self):
+        one = jr.parse_manifest(MANIFEST)
+        two = jr.parse_manifest(
+            MANIFEST_2.replace("Thor", "captain america").replace('"Ears"', '"Lives on the Pi"')
+        )
+        problems = jr.clashes(two, [one, two])
+        self.assertIn("codename 'captain america' is already Jarvis 1's", problems)
+        self.assertIn("milestone 'Lives on the Pi' already ships in Jarvis 1", problems)
+        self.assertEqual(jr.clashes(jr.parse_manifest(MANIFEST_2), [one]), [])
+
 
 class NotesTest(unittest.TestCase):
     def setUp(self):
-        self.ms = FIXTURES["repos/faering/jarvis/milestones"][0]
-        self.issues = [
-            i for i in FIXTURES["repos/faering/jarvis/issues"] if "pull_request" not in i
-        ]
+        self.mss = FIXTURES["repos/faering/jarvis/milestones"]
+        self.ms = self.mss[0]
+        self.issues = self.issues_of(1)
         self.man = jr.parse_manifest(MANIFEST)
+        self.shipped = [(self.ms, self.issues)]
+
+    def issues_of(self, number):
+        return [
+            i
+            for i in FIXTURES["repos/faering/jarvis/issues"]
+            if "pull_request" not in i and (i.get("milestone") or {"number": 1})["number"] == number
+        ]
 
     def test_sections_from_labels(self):
-        notes = jr.render_notes(self.man, self.ms, self.issues)
+        notes = jr.render_notes(self.man, self.shipped)
         added = notes.split("## Added")[1].split("##")[0]
         self.assertIn("#37", added)
         self.assertIn("#158", added)  # stories are Added too
@@ -169,7 +237,7 @@ class NotesTest(unittest.TestCase):
         self.assertEqual(order, sorted(order))
 
     def test_header_components_and_changelogs(self):
-        notes = jr.render_notes(self.man, self.ms, self.issues)
+        notes = jr.render_notes(self.man, self.shipped)
         self.assertTrue(notes.startswith("**Jarvis 1 - Captain America**: Lives on the Pi"))
         self.assertIn("Jarvis runs on the Pi from a CI deploy.", notes)
         self.assertNotIn("Codename:", notes)
@@ -180,15 +248,42 @@ class NotesTest(unittest.TestCase):
             "https://github.com/faering/jarvis/blob/app-v0.1.1/frontend/CHANGELOG.md", notes
         )
         self.assertIn("https://github.com/faering/jarvis/releases/tag/app-v0.1.1", notes)
+        self.assertTrue(
+            notes.endswith(
+                "Milestone: [Jarvis 1: Lives on the Pi](https://github.com/faering/jarvis/"
+                "milestone/1). Manifest attached; component fixes keep shipping between "
+                "Jarvis releases.\n"
+            )
+        )
+
+    def test_several_milestones_get_a_section_each(self):
+        man = jr.parse_manifest(MANIFEST_2)
+        shipped = [(self.mss[1], self.issues_of(2)), (self.mss[3], self.issues_of(4))]
+        notes = jr.render_notes(man, shipped)
+        self.assertTrue(
+            notes.startswith("**Jarvis 2 - Thor**: Ears, Observatory: logs off the Pi\n")
+        )
+        ears, obs = notes.split("## Ears")[1].split("## Observatory: logs off the Pi")
+        self.assertIn("Jarvis listens.", ears)
+        self.assertIn("### Added\n- Push-to-talk listens on the USB mic ([#287]", ears)
+        self.assertNotIn("#288", notes)  # still open
+        self.assertIn("Every Jarvis reports to a hub.", obs)
+        self.assertIn("### Fixed\n- Logs reach the hub ([#309]", obs)
+        self.assertIn(
+            "Milestones: [Ears](https://github.com/faering/jarvis/milestone/2), "
+            "[Observatory: logs off the Pi](https://github.com/faering/jarvis/milestone/4).",
+            notes,
+        )
+        self.assertLess(notes.index("| agent |"), notes.index("## Ears"))
 
     def test_previous_versions_shown(self):
         prev = jr.parse_manifest(MANIFEST.replace('"0.4.0"', '"0.3.0"'))
-        notes = jr.render_notes(self.man, self.ms, self.issues, prev)
+        notes = jr.render_notes(self.man, self.shipped, prev)
         self.assertIn("0.4.0 (was 0.3.0)", notes)
         self.assertNotIn("0.1.1 (was", notes)
 
     def test_notes_never_contain_closing_keywords(self):
-        notes = jr.render_notes(self.man, self.ms, self.issues)
+        notes = jr.render_notes(self.man, self.shipped)
         self.assertEqual(jr.closing_keywords(notes), [])
         self.assertIn("fixes issue #12", notes)
 
@@ -207,12 +302,6 @@ class NotesTest(unittest.TestCase):
             self.assertFalse(jr.closing_keywords(jr.defuse(text)), text)
         for text in ("Refs #1", "#2 fixed", "prefix #3", "Fixes the bug"):
             self.assertFalse(jr.closing_keywords(text), text)
-
-    def test_codename_from_milestone(self):
-        self.assertEqual(jr.milestone_codename(self.ms["description"]), "Captain America")
-        other = FIXTURES["repos/faering/jarvis/milestones"][1]["description"]
-        self.assertIsNone(jr.milestone_codename(other))
-        self.assertIsNone(jr.milestone_codename(None))
 
 
 class ChangesTest(RepoCase):
@@ -280,11 +369,37 @@ class ReadmeTest(unittest.TestCase):
         mss = FIXTURES["repos/faering/jarvis/milestones"]
         block = jr.roadmap_block(mss, [jr.parse_manifest(MANIFEST)])
         self.assertTrue(block.startswith(jr.START) and block.endswith(jr.END))
-        self.assertIn(
-            "Jarvis 1 - Captain America : Lives on the Pi : released as jarvis-v1.0", block
+        timeline = block.split("```mermaid\n")[1].split("```")[0]
+        self.assertEqual(
+            timeline.splitlines()[2:],
+            [
+                "  section Jarvis 1 - Captain America, jarvis-v1.0",
+                "    Lives on the Pi : due 2026-10-18 : 7/8 issues closed",
+                "  section Not released yet",
+                "    Observatory - logs off the Pi : done : 1/1 issues closed",  # done first
+                "    Ears : due 2026-11-15 : 1/2 issues closed",
+                "    Guardrails : no due date : 0/0 issues closed",
+            ],
         )
-        self.assertIn("Jarvis 2 - TBD : Ears and mouth : due 2026-11-15", block)
-        self.assertNotIn("Someday", block)
+
+    def test_release_groups_the_milestones_it_ships(self):
+        mss = FIXTURES["repos/faering/jarvis/milestones"]
+        # Jarvis 1's milestone renamed to its goal: still found and shown as released.
+        mss = [{**mss[0], "title": "Lives on the Pi"}, *mss[1:]]
+        manifests = [jr.parse_manifest(MANIFEST_2), jr.parse_manifest(MANIFEST)]
+        timeline = jr.roadmap_block(mss, manifests).split("```mermaid\n")[1].split("```")[0]
+        self.assertEqual(
+            timeline.splitlines()[2:],
+            [
+                "  section Jarvis 1 - Captain America, jarvis-v1.0",
+                "    Lives on the Pi : due 2026-10-18 : 7/8 issues closed",
+                "  section Jarvis 2 - Thor, jarvis-v2.0",
+                "    Ears : due 2026-11-15 : 1/2 issues closed",
+                "    Observatory - logs off the Pi : done : 1/1 issues closed",
+                "  section Not released yet",
+                "    Guardrails : no due date : 0/0 issues closed",
+            ],
+        )
 
     def test_replace_block_keeps_the_rest(self):
         out = jr.replace_block(README, f"{jr.START}\nnew\n{jr.END}")
@@ -306,38 +421,81 @@ class DraftTest(RepoCase):
         man = jr.load_manifest(self.root / "releases" / "jarvis-1.toml")
         # Latest *complete* releases: agent-v0.10.0 is a draft, app-v0.1.2 lacks manifest.json.
         self.assertEqual((man.version, man.agent, man.app), ("1.0", "0.4.0", "0.1.1"))
+        self.assertEqual(man.milestones, ("Jarvis 1: Lives on the Pi",))
         self.assertIn("## Added", (self.root / "releases" / "jarvis-1.md").read_text())
-        self.assertIn("released as jarvis-v1.0", (self.root / "README.md").read_text())
+        self.assertIn(
+            "section Jarvis 1 - Captain America, jarvis-v1.0", (self.root / "README.md").read_text()
+        )
         self.assertIn("warning: #162 is still open", out)
 
-    def test_draft_codename_defaults_to_the_milestone(self):
-        code, _, _ = self.run_cli("draft", "--milestone", "Jarvis 1: Lives on the Pi")
-        self.assertEqual(code, 0)
-        self.assertEqual(
-            jr.load_manifest(self.root / "releases/jarvis-1.toml").codename, "Captain America"
+    def test_draft_needs_a_codename_and_a_milestone(self):
+        code, _, err = self.run_cli("draft", "--milestone", "Ears")
+        self.assertEqual(code, 1)
+        self.assertIn("no codename", err)
+        code, _, err = self.run_cli("draft", "--codename", "Thor")
+        self.assertEqual(code, 1)
+        self.assertIn("no milestones", err)
+        code, _, err = self.run_cli("draft", "--milestone", "Hands", "--codename", "Thor")
+        self.assertEqual(code, 1)
+        self.assertIn("no milestone titled 'Hands'", err)
+
+    def test_draft_chooses_several_milestones_for_the_next_number(self):
+        self.run_cli("draft", "--milestone", "Jarvis 1: Lives on the Pi", "--codename", "Cap")
+        self.commit_and_tag("jarvis-v1.0")
+        code, out, err = self.run_cli(
+            "draft",
+            "--milestone",
+            "Jarvis 2: Ears",  # the old title still finds the renamed milestone
+            "--milestone",
+            "Observatory: logs off the Pi",
+            "--codename",
+            "Thor",
         )
+        self.assertEqual(code, 0, err)
+        man = jr.load_manifest(self.root / "releases/jarvis-2.toml")
+        self.assertEqual((man.version, man.codename), ("2.0", "Thor"))
+        self.assertEqual(man.milestones, ("Ears", "Observatory: logs off the Pi"))
+        notes = (self.root / "releases/jarvis-2.md").read_text()
+        self.assertIn("## Ears", notes)
+        self.assertIn("### Fixed\n- Logs reach the hub", notes)
+        self.assertIn("warning: #288 is still open in Ears", out)
+        self.assertIn("section Jarvis 2 - Thor, jarvis-v2.0", (self.root / "README.md").read_text())
+        # Redrafting the pending Jarvis 2 keeps its number, codename and milestones.
+        code, _, err = self.run_cli("draft", "--agent", "0.3.0")
+        self.assertEqual(code, 0, err)
+        again = jr.load_manifest(self.root / "releases/jarvis-2.toml")
+        self.assertEqual((again.version, again.codename, again.agent), ("2.0", "Thor", "0.3.0"))
+        self.assertEqual(again.milestones, man.milestones)
+
+    def test_draft_refuses_a_milestone_another_release_shipped(self):
+        self.run_cli("draft", "--milestone", "Jarvis 1: Lives on the Pi", "--codename", "Cap")
+        self.commit_and_tag("jarvis-v1.0")
+        code, _, err = self.run_cli(
+            "draft", "--milestone", "Lives on the Pi", "--milestone", "Ears", "--codename", "Thor"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("already ships in Jarvis 1", err)
 
     def test_draft_refuses_unpublished_versions(self):
         code, _, err = self.run_cli(
-            "draft", "--milestone", "Jarvis 1: Lives on the Pi", "--app", "0.1.2"
+            "draft", "--milestone", "Ears", "--codename", "Thor", "--app", "0.1.2"
         )
         self.assertEqual(code, 1)
         self.assertIn("app-v0.1.2 is not a complete published release", err)
 
     def test_second_set_is_minor_with_the_same_codename(self):
-        self.run_cli("draft", "--milestone", "Jarvis 1: Lives on the Pi")
-        self.commit_and_tag("jarvis-v1.0")
-        code, _, err = self.run_cli(
-            "draft", "--milestone", "Jarvis 1: Lives on the Pi", "--codename", "Iron Man"
+        self.run_cli(
+            "draft", "--milestone", "Jarvis 1: Lives on the Pi", "--codename", "Captain America"
         )
+        self.commit_and_tag("jarvis-v1.0")
+        code, _, err = self.run_cli("draft", "--number", "1", "--codename", "Iron Man")
         self.assertEqual(code, 1)
         self.assertIn("one codename per number", err)
-        code, _, _ = self.run_cli(
-            "draft", "--milestone", "Jarvis 1: Lives on the Pi", "--agent", "0.3.0"
-        )
-        self.assertEqual(code, 0)
+        code, _, err = self.run_cli("draft", "--number", "1", "--agent", "0.3.0")
+        self.assertEqual(code, 0, err)
         man = jr.load_manifest(self.root / "releases/jarvis-1.toml")
         self.assertEqual((man.version, man.codename), ("1.1", "Captain America"))
+        self.assertEqual(man.milestones, ("Jarvis 1: Lives on the Pi",))  # reused
         self.assertIn("0.3.0 (was 0.4.0)", (self.root / "releases/jarvis-1.md").read_text())
 
 
@@ -358,6 +516,25 @@ class CheckTest(RepoCase):
         self.assertEqual((env["AGENT"], env["APP"]), ("0.4.0", "0.1.1"))
         self.assertEqual((env["AGENT_PROTOCOL"], env["APP_PROTOCOL"]), ("2", "2"))
         self.assertIn("::warning::#162 is still open", err)
+        self.assertEqual(json.loads(env["MILESTONES"]), ["Jarvis 1: Lives on the Pi"])
+
+    def test_check_a_release_of_several_milestones(self):
+        self.write()
+        self.commit_and_tag("jarvis-v1.0")
+        path = self.write(MANIFEST_2, name="jarvis-2")
+        code, out, err = self.run_cli("check", str(path), "--published")
+        self.assertEqual(code, 0, err)
+        env = dict(line.split("=", 1) for line in out.splitlines())
+        self.assertEqual(json.loads(env["MILESTONES"]), ["Ears", "Observatory: logs off the Pi"])
+        self.assertIn("::warning::#288 is still open in Ears", err)
+        self.assertNotIn("#162", err)  # Jarvis 1's milestone isn't this release's
+
+    def test_check_refuses_a_milestone_already_shipped(self):
+        self.write()
+        two = MANIFEST_2.replace('"Ears"', '"Lives on the Pi"')
+        code, _, err = self.run_cli("check", str(self.write(two, name="jarvis-2")))
+        self.assertEqual(code, 1)
+        self.assertIn("milestone 'Lives on the Pi' already ships in Jarvis 1", err)
 
     def test_check_refuses_closing_keywords_in_notes(self):
         code, _, err = self.run_cli("check", str(self.write(notes="Fixes #12\n")))

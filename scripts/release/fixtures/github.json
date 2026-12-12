@@ -6,26 +6,68 @@
       "state": "open",
       "due_on": "2026-10-18T00:00:00Z",
       "html_url": "https://github.com/faering/jarvis/milestone/1",
-      "description": "Jarvis runs on the Pi from a CI deploy. Codename: Captain America. Components: agent + app versions recorded at release."
+      "description": "Jarvis runs on the Pi from a CI deploy. Codename: Captain America. Components: agent + app versions recorded at release.",
+      "open_issues": 1,
+      "closed_issues": 7
     },
     {
       "number": 2,
-      "title": "Jarvis 2: Ears and mouth",
+      "title": "Ears",
       "state": "open",
       "due_on": "2026-11-15T00:00:00Z",
       "html_url": "https://github.com/faering/jarvis/milestone/2",
-      "description": "Jarvis listens and speaks. Codename: to be named. Components: recorded at release."
+      "description": "Jarvis listens.",
+      "open_issues": 1,
+      "closed_issues": 1
     },
     {
       "number": 3,
-      "title": "Someday: not a Jarvis release",
+      "title": "Guardrails",
       "state": "open",
       "due_on": null,
       "html_url": "https://github.com/faering/jarvis/milestone/3",
-      "description": ""
+      "description": "",
+      "open_issues": 0,
+      "closed_issues": 0
+    },
+    {
+      "number": 4,
+      "title": "Observatory: logs off the Pi",
+      "state": "closed",
+      "due_on": "2026-12-20T00:00:00Z",
+      "html_url": "https://github.com/faering/jarvis/milestone/4",
+      "description": "Every Jarvis reports to a hub.",
+      "open_issues": 0,
+      "closed_issues": 1
     }
   ],
   "repos/faering/jarvis/issues": [
+    {
+      "number": 287,
+      "title": "Push-to-talk listens on the USB mic",
+      "state": "closed",
+      "state_reason": "completed",
+      "html_url": "https://github.com/faering/jarvis/issues/287",
+      "labels": [{ "name": "type:feature" }],
+      "milestone": { "number": 2 }
+    },
+    {
+      "number": 288,
+      "title": "Wake word",
+      "state": "open",
+      "html_url": "https://github.com/faering/jarvis/issues/288",
+      "labels": [{ "name": "type:feature" }],
+      "milestone": { "number": 2 }
+    },
+    {
+      "number": 309,
+      "title": "Logs reach the hub",
+      "state": "closed",
+      "state_reason": "completed",
+      "html_url": "https://github.com/faering/jarvis/issues/309",
+      "labels": [{ "name": "type:bug" }],
+      "milestone": { "number": 4 }
+    },
     {
       "number": 37,
       "title": "Per-component SSH deploy to Pi (deploy.yml)",

@@ -49,12 +49,16 @@ to the AI accelerator.
      releases/*.toml: edit those, not this block. -->
 ```mermaid
 timeline
-  title Jarvis releases
-  Jarvis 1 - Captain America : Lives on the Pi : released as jarvis-v1.0
-  Jarvis 2 - TBD : Ears : due 2027-01-31
-  Jarvis 3 - TBD : Hands : due 2027-03-14
-  Jarvis 4 - TBD : Mouth : due 2027-05-02
-  Jarvis 5 - TBD : Eyes : planned
+  title Jarvis milestones and the releases that ship them
+  section Jarvis 1 - Captain America, jarvis-v1.0
+    Lives on the Pi : done : 26/26 issues closed
+  section Not released yet
+    Ears : due 2027-01-31 : 7/24 issues closed
+    Observatory : due 2027-02-28 : 0/6 issues closed
+    Hands : due 2027-03-14 : 0/11 issues closed
+    Mouth : due 2027-05-02 : 0/11 issues closed
+    Eyes : no due date : 0/3 issues closed
+    Guardrails : no due date : 0/1 issues closed
 ```
 
 See the [milestones](https://github.com/faering/jarvis/milestones?state=all) and the [Jarvis releases](https://github.com/faering/jarvis/releases?q=jarvis-v&expanded=true).
