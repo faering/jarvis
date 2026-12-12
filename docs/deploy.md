@@ -87,6 +87,9 @@ flowchart LR
 - Root-owned on the Pi: runtime config `/opt/jarvis/agent.env` (600), agent state
   `/var/lib/jarvis/agent.env`. The app's state and `.deb`s stay in `~deploy/jarvis/`.
 - The root scripts and compose file change only when an admin re-runs the Pi setup.
+  Each deploy reads the Pi's setup stamp (read-only) and compares it with the deployed
+  tag's setup files: an older setup is a warning in the job summary, or fails the deploy
+  when the tag's `SETUP_LEVEL` is higher ([updating the setup](pi-setup.md#updating-the-setup), #179).
 - The agent container's only host device is `/dev/snd` (the USB mic; `rw`, no `mknod`),
   through the `audio` group (GID 29). That also covers HDMI audio and the ALSA control
   nodes: narrowing it to the capture node alone would need fixed card numbers.

@@ -10,7 +10,8 @@
 #
 # Idempotent: re-run it any time (e.g. after `git pull`) to converge the Pi again.
 # Exit: 0 done / no drift, 1 error or drift (--check), 3 applied but some steps deferred.
-# Guide: docs/pi-setup.md. Why each step: #131 (hardening), #132 (setup), #126 (log files).
+# Guide: docs/pi-setup.md. Why each step: #131 (hardening), #132 (setup), #126 (log files),
+# #179 (setup stamp).
 #
 # Test hook: JARVIS_ROOT=<dir> prefixes every path read or written, so
 # scripts/pi/test_setup.sh can run it without root (commands stubbed on PATH).
@@ -760,6 +761,26 @@ for u in "${UNUSED_UNITS[@]}"; do
   if [[ "$(unit_state "$u")" == enabled ]]; then act "disable $u" systemctl disable --now "$u"; fi
 done
 ensure_enabled bluetooth.service # the Bluetooth keyboard (#129)
+
+# ---- 10. setup stamp (#179) ----------------------------------------------------------------
+# What this run installed, for deploys (read-only) and --check: scripts/pi/setup-stamp.sh.
+section "setup stamp"
+stamp=/usr/local/lib/jarvis/setup-version
+if ((check)); then
+  rc=0
+  out="$(bash "$repo/scripts/pi/setup-stamp.sh" compare "$(p $stamp)" "$repo")" || rc=$?
+  if ((rc)); then
+    log "DRIFT: $stamp: the last run installed other setup files than this checkout"
+    drift=$((drift + 1))
+  fi
+  sed 's/^/[setup]   /' <<<"$out"
+else
+  bash "$repo/scripts/pi/setup-stamp.sh" stamp "$repo" >"$tmpd/stamp"
+  if ! { [[ -f "$(p $stamp)" ]] && cmp -s "$tmpd/stamp" "$(p $stamp)" && meta_ok "$(p $stamp)" 644 root:root; }; then
+    put "$tmpd/stamp" "$(p $stamp)" 644 root:root
+    log "wrote $stamp ($(sed -n 's/^commit=//p' "$tmpd/stamp"))"
+  fi
+fi
 
 # ---- summary -------------------------------------------------------------------------------
 section "summary"

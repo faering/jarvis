@@ -85,6 +85,23 @@ After the first `agent-v*` release, make the `jarvis-agent` package **Public** (
 settings), or on the Pi `sudo docker login ghcr.io` with a `read:packages` PAT. Then
 **Actions → deploy → Run workflow**, pick `agent` and a version, and approve it.
 
+## Updating the setup
+Changes to the setup files (`scripts/pi/`, the root deploy scripts, `scripts/lib/`,
+`scripts/logs/`, `deploy/pi/`) reach the Pi only when you re-run the setup; a deploy never
+does (ADR 0009):
+```sh
+cd ~/src/jarvis && git pull && sudo scripts/pi/setup.sh
+```
+- Each run records what it installed in `/usr/local/lib/jarvis/setup-version` (commit,
+  setup level, a hash per file; root-owned, world-readable).
+- `sudo scripts/pi/setup.sh --check` lists the setup files that changed since that run.
+- Each deploy compares it with the deployed tag: an older setup is a **warning** in the job
+  summary (with the files), and the deploy continues.
+- **A release that needs the newer setup** (a new mount, service or sudo rule the deploy
+  relies on): bump `SETUP_LEVEL` in `scripts/pi/setup-stamp.sh` in the same PR. Deploys
+  of that release or later then **fail** until the Pi's setup has run with it. Files that
+  `setup.sh` installs must be in that script's `FILES` list (a test checks it).
+
 ## Day to day
 - **Shell:** the prompt shows the git branch (`✗` = uncommitted changes), like the
   devcontainer; `ll` is `ls -la`; `vim` is the editor. Open a new terminal after setup.

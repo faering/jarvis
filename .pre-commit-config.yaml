@@ -148,6 +148,14 @@ repos:
         pass_filenames: false
         stages: [pre-push]
 
+      - id: setup-stamp-test
+        name: Pi setup stamp tests
+        language: system
+        entry: scripts/pi/test_setup_stamp.sh
+        files: ^scripts/pi/(setup\.sh|setup-stamp\.sh|test_setup_stamp\.sh)$
+        pass_filenames: false
+        stages: [pre-push]
+
       - id: netwatch-test
         name: Pi network watchdog tests
         language: system
