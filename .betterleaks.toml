@@ -1,0 +1,18 @@
+# Betterleaks config (secret scanning, docs/development.md "Secret scanning"):
+# the built-in rules plus a narrow allowlist for known false positives.
+# CI scans a PR with this file from the PR's BASE branch, so a change here takes effect only
+# once it is merged: a PR can't allowlist its own leak.
+
+# Skip a finding when this is true (Expr). Keep each case narrow, one per known false positive:
+# - apt signing-key fingerprints pinned in scripts (public by design): NAME_KEY_FPR=<40 hex>
+# - sudoers lines ("NOPASSWD:" reads as a password assignment)
+# - the log-redaction tests, whose inputs are fake secrets by design
+# Top-level keys must stay above [extend], or TOML puts them inside that table.
+filter = '''
+filter.matchesAny(finding["line"], [`KEY_FPR=[0-9A-F]{40}`])
+|| (finding["rule_id"] == "generic-password" && finding["line"] contains "NOPASSWD:")
+|| attributes["path"] == "agent/tests/test_logs.py"
+'''
+
+[extend]
+useDefault = true

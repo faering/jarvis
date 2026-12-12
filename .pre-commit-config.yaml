@@ -23,6 +23,26 @@ repos:
       - id: check-added-large-files
         args: ["--maxkb=1024"]
 
+  # ---- Secrets (Betterleaks; docs/development.md "Secret scanning") -------
+  # v1 is the maintained stable line; v2 is still a release candidate. pre-commit builds
+  # the pinned tag from source (Go is fetched if missing). CI's `secrets` job re-runs
+  # the pre-push hook over every PR's commits, so skipping a hook locally doesn't help.
+  - repo: https://github.com/betterleaks/betterleaks
+    rev: v1.10.1
+    hooks:
+      # Staged changes, on every commit (upstream entry: git --pre-commit --staged).
+      - id: betterleaks
+        name: betterleaks (staged changes)
+        args: [--config=.betterleaks.toml, --ignore-gitleaks-allow, --no-banner]
+      # The commits being pushed (same binary, our script for the range). always_run: a
+      # range whose net diff is empty can still add and remove a secret.
+      - id: betterleaks
+        alias: betterleaks-push
+        name: betterleaks (commits being pushed)
+        entry: scripts/secret-scan.sh
+        stages: [pre-push]
+        always_run: true
+
   # ---- Python: lint + format ---------------------------------------------
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.16.8
@@ -161,6 +181,14 @@ repos:
         language: system
         entry: python3 -m unittest discover -s scripts/release-please
         files: ^scripts/release-please/
+        pass_filenames: false
+        stages: [pre-push]
+
+      - id: secret-scan-test
+        name: secret-scan.sh tests
+        language: system
+        entry: scripts/test_secret_scan.sh
+        files: ^scripts/(secret-scan|test_secret_scan)\.sh$
         pass_filenames: false
         stages: [pre-push]
 

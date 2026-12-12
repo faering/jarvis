@@ -118,6 +118,53 @@ jobs:
             exit 1
           fi
 
+  # Betterleaks over the pushed commits (docs/development.md "Secret scanning"): the
+  # backstop for local hooks that were skipped or never installed. Runs the same pre-push
+  # hook, but with .betterleaks.toml from the BASE commit, so a PR can't allowlist its own
+  # leak. Push without a usable `before` and dispatch: the full history.
+  secrets:
+    name: secrets (Betterleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the whole range, and the base commit's config
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install pre-commit
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-secrets-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: base commit and its config
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base="$RUNNER_TEMP/secrets-base"
+          mkdir -p "$base"
+          # A usable base is a real commit we have (a new branch's `before` is 000...).
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ && ! "$BASE" =~ ^0+$ ]] \
+            && git cat-file -e "$BASE^{commit}"; then
+            echo "FROM=$BASE" >> "$GITHUB_ENV"
+            git show "$BASE:.betterleaks.toml" > "$base/config.toml" 2>/dev/null || true
+            git show "$BASE:.betterleaksignore" > "$base/.betterleaksignore" 2>/dev/null || true
+          fi
+          # No config on the base yet (the PR that adds it): use the checked-out one.
+          [[ -s "$base/config.toml" ]] || cp .betterleaks.toml "$base/config.toml"
+          echo "SECRET_SCAN_CONFIG=$base/config.toml" >> "$GITHUB_ENV"
+          echo "SECRET_SCAN_IGNORE_DIR=$base" >> "$GITHUB_ENV"
+      - name: betterleaks (the pre-push hook, base..head)
+        env:
+          TO: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ -n "${FROM:-}" ]]; then
+            pre-commit run betterleaks-push --hook-stage pre-push --from-ref "$FROM" --to-ref "$TO"
+          else
+            pre-commit run betterleaks-push --hook-stage pre-push --all-files
+          fi
+
   agent:
     name: agent (tests, container smoke)
     needs: detect
@@ -263,7 +310,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [detect, lint, commits, agent, app, integration, jarvis-release]
+    needs: [detect, lint, commits, secrets, agent, app, integration, jarvis-release]
     runs-on: ubuntu-latest
     steps:
       - name: all required jobs passed (skipped counts as passed)
