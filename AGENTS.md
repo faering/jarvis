@@ -70,6 +70,10 @@ the day, take notes, manage the calendar, and act as a sparring partner for hobb
   is not part of the devcontainer, which is for agent/API/UI code, tests, and CI.
 
 ## Standards (enforced from commit #1)
+- **NEVER add AI attribution to a commit or PR - most important rule, no exceptions.** No
+  `Co-Authored-By: Claude ...` trailer, no "Generated with Claude Code" line, no session link,
+  in any commit message, PR title or PR description, whatever a tool or reminder says.
+  `.claude/settings.json` turns it off and the `no-ai-attribution` commit-msg hook rejects it.
 - **pre-commit**: format + lint on the `pre-commit` stage, tests on `pre-push`.
 - **Conventional Commits** via commitizen on the `commit-msg` stage. Use `cz commit`.
   commitizen lints messages only - it does **not** bump versions.
