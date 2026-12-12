@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   readonly VITE_LOG_LEVEL?: string;
   /** Default-screen prototype to show first: face | orb | ambient (spike #133). */
   readonly VITE_DEFAULT_SCREEN?: string;
+  /** Tap-to-talk key, a KeyboardEvent.code (Space, F2, ...); default Space (ADR 0014). */
+  readonly VITE_TALK_KEY?: string;
 }
 
 interface ImportMeta {

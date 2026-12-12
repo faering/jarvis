@@ -4,6 +4,7 @@ import { ConnectionStatus } from "./agent/ConnectionStatus.tsx";
 import { useAgentConnection } from "./agent/useAgentConnection.ts";
 import { ChatInput } from "./conversation/ChatInput.tsx";
 import { isTypingKey } from "./conversation/keys.ts";
+import { bindTalkKey, initialTalkKey, isTalkKey } from "./conversation/talk.ts";
 import { useConversation } from "./conversation/useConversation.ts";
 import { DemoDriver } from "./presence/demoDriver.ts";
 import { usePresence } from "./presence/usePresence.ts";
@@ -32,6 +33,7 @@ export function App({ agent }: { agent: AgentClient }) {
       screen: initialScreen(search, store, import.meta.env.VITE_DEFAULT_SCREEN),
       demo: initialDemo(search, store, import.meta.env.DEV),
       dimAfterS: dim > 0 ? dim : undefined,
+      talkKey: initialTalkKey(search, store, import.meta.env.VITE_TALK_KEY),
     };
   });
   const [driver] = useState(() => new DemoDriver());
@@ -52,12 +54,18 @@ export function App({ agent }: { agent: AgentClient }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isTypingKey(e) || e.target instanceof HTMLInputElement) return;
+      if (isTalkKey(e, boot.talkKey)) return; // a letter as the talk key talks
       e.preventDefault();
       openInput(e.key);
     };
     globalThis.addEventListener("keydown", onKey);
     return () => globalThis.removeEventListener("keydown", onKey);
-  }, [openInput]);
+  }, [openInput, boot.talkKey]);
+  // Tap to talk (ADR 0014): the talk key asks the agent to listen, in any loop state.
+  useEffect(
+    () => bindTalkKey({ agent, target: globalThis, code: boot.talkKey }),
+    [agent, boot.talkKey],
+  );
   // Minimize on the agent's command or Ctrl+M, also while typing (ADR 0013; the agent's
   // fixed-phrase trigger is an initial approach, #223).
   useEffect(

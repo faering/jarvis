@@ -4,6 +4,7 @@ import {
   asError,
   asHello,
   envelope,
+  listen as listenFrame,
   parseEnvelope,
   PROTOCOL_VERSION,
   traceIdOf,
@@ -91,6 +92,7 @@ export class AgentClient {
   private readonly turnListeners = new Set<FrameListener>();
   private readonly commandListeners = new Set<CommandListener>();
   private saySeq = 0;
+  private listenSeq = 0;
   private socket: WebSocket | null = null;
   private attempt = 0;
   private pingSeq = 0;
@@ -143,6 +145,21 @@ export class AgentClient {
     this.send(envelope("say", id, { text }));
     log.info("say sent", { id, chars: text.length });
     log.trace("say text", { id, text });
+    return true;
+  }
+
+  /**
+   * Tap to talk (ADR 0014): ask the agent to listen. Returns false when not connected
+   * (nothing is sent). Its id is `listen-N`, so an `error` answering it can be matched.
+   */
+  listen(): boolean {
+    if (this.snapshot.state !== "open") {
+      log.info("listen dropped: not connected", { state: this.snapshot.state });
+      return false;
+    }
+    const id = `listen-${++this.listenSeq}`;
+    this.send(listenFrame(id));
+    log.info("listen sent", { id });
     return true;
   }
 

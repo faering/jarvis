@@ -166,6 +166,7 @@ describe("AgentClient", () => {
     await sleep(200); // well past the 20ms backoff
     expect(server.sockets).toHaveLength(1);
     expect(client.getSnapshot().state).toBe("incompatible");
+    expect(client.listen()).toBe(false); // the talk key does nothing
 
     client.retry();
     expect(client.getSnapshot().state).toBe("connecting");
@@ -346,6 +347,20 @@ describe("AgentClient conversation", () => {
     expect(server.received).toEqual([
       { v: 0, type: "say", id: "say-1", payload: { text: "What's on today?" } },
       { v: 0, type: "say", id: "say-2", payload: { text: "And tomorrow?" } },
+    ]);
+  });
+
+  it("sends listen frames with listen-N ids once open, and nothing before", async () => {
+    const { client, server } = await setup();
+    expect(client.listen()).toBe(false); // closed
+    client.start();
+    await waitFor(client, (s) => s.state === "open");
+    expect(client.listen()).toBe(true);
+    expect(client.listen()).toBe(true);
+    for (let i = 0; i < 50 && server.received.length < 2; i++) await sleep(10);
+    expect(server.received).toEqual([
+      { v: 0, type: "listen", id: "listen-1", payload: {} },
+      { v: 0, type: "listen", id: "listen-2", payload: {} },
     ]);
   });
 
