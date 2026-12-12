@@ -49,13 +49,17 @@ def probe_imx500(root: Path = Path("/")) -> str | None:
 
 
 def probe_mic(root: Path = Path("/")) -> str | None:
-    """An ALSA capture device (``pcmNc``)."""
-    return _first(root, "proc/asound/card*/pcm*c")
+    """An ALSA capture device: its ``/dev/snd`` node, or its ``/proc/asound`` entry.
+
+    ``/dev/snd`` comes first: Docker masks ``/proc/asound`` in containers, so on the Pi the
+    agent sees the mic only through the device nodes its compose file passes in.
+    """
+    return _first(root, "dev/snd/pcmC*D*c") or _first(root, "proc/asound/card*/pcm*c")
 
 
 def probe_speaker(root: Path = Path("/")) -> str | None:
-    """An ALSA playback device (``pcmNp``)."""
-    return _first(root, "proc/asound/card*/pcm*p")
+    """An ALSA playback device, found the same way as the mic."""
+    return _first(root, "dev/snd/pcmC*D*p") or _first(root, "proc/asound/card*/pcm*p")
 
 
 def probe_display(root: Path = Path("/")) -> str | None:
