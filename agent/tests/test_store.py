@@ -207,6 +207,15 @@ async def test_conversation_memory_keeps_only_newest_turns(tmp_path: Path) -> No
 
 
 @pytest.mark.anyio
+async def test_conversation_memory_forgets_turns(state: State) -> None:
+    first = await state.memory.append("user", "what's the weather")
+    cut = await state.memory.append("assistant", "It's sunny")
+    await state.memory.forget([first.id, cut.id, 999])  # unknown ids are ignored
+    await state.memory.append("user", "what's the weather in Paris")
+    assert [t.content for t in await state.memory.recent()] == ["what's the weather in Paris"]
+
+
+@pytest.mark.anyio
 async def test_notification_queue(state: State) -> None:
     first = await state.notifications.push("print.done", {"job": "benchy"})
     second = await state.notifications.push("reminder")

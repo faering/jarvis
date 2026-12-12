@@ -22,7 +22,7 @@ from fastapi import FastAPI
 from jarvis_agent import logs, tracing
 from jarvis_agent.backends import Backends, BackendSettings, build_backends
 from jarvis_agent.config import ConfigError, JarvisConfig, load_config
-from jarvis_agent.ears import MicDevice, MicSource, SoundDeviceMic
+from jarvis_agent.ears import ListenSettings, MicDevice, MicSource, SoundDeviceMic
 from jarvis_agent.hardware import detect
 from jarvis_agent.logs import LogSettings, kv
 from jarvis_agent.logs.setup import Logging
@@ -122,7 +122,14 @@ async def start_runtime(
         stack.push_async_callback(speech.aclose)
         router = build_router(backends)
         stack.push_async_callback(router.aclose)
-        loop = VoiceLoop(router, speech, backends.stt, state.memory)
+        listening = config.listening if config is not None else ListenSettings()
+        loop = VoiceLoop(
+            router,
+            speech,
+            backends.stt,
+            state.memory,
+            continue_window_s=listening.continue_window_s,
+        )
         loop.start()
         stack.push_async_callback(loop.aclose)
         source = _attach_mic(loop, mic, config)
@@ -151,7 +158,6 @@ def _attach_mic(
         return None
     source = MicSource(device, settings)
     loop.attach(source)
-    loop.subscribe(source.on_loop_event)
     return source
 
 

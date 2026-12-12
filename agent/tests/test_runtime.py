@@ -3,22 +3,25 @@
 import asyncio
 import re
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 
-from jarvis_agent.loop import LoopState, ReplyText
-from jarvis_agent.main import _event, app
+from jarvis_agent import protocol
+from jarvis_agent.loop import LoopState, ReplyText, VoiceLoop, Wake
+from jarvis_agent.main import _event, _listen, app
 from jarvis_agent.runtime import Runtime
 from jarvis_agent.store import StoreError
 
 
 @pytest.fixture
 def agent_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Mock backends and an in-memory store: no model servers, no /data."""
+    """Mock backends and an in-memory store: no model servers, no /data, no mic."""
     monkeypatch.setenv("JARVIS_STATE_DB", ":memory:")
+    monkeypatch.setenv("JARVIS_HW_MIC", "off")
     for role in ("LLM", "STT", "TTS", "HEAVY_LLM"):
         monkeypatch.setenv(f"JARVIS_{role}_BACKEND", "mock")
 
@@ -147,16 +150,61 @@ def test_reply_not_spoken_is_flagged_additively() -> None:
     assert unspoken == {"text": "hi", "done": True, "degraded": False, "spoken": False}
 
 
-def test_listen_starts_listening(ws: WebSocketTestSession) -> None:
-    # Tap to talk (ADR 0014): like the wake word, it starts a turn in Listening; the mic's
-    # utterance (ended by VAD) then continues that turn. Unknown payload fields are ignored.
+class FakeMic:
+    """``MicSource.start_listening`` without a mic: it reports ``Wake``, then stays
+    listening (a press while listening is ignored)."""
+
+    def __init__(self, loop: VoiceLoop) -> None:
+        self.loop = loop
+        self.presses = 0
+
+    def start_listening(self) -> bool:
+        self.presses += 1
+        if self.presses > 1:
+            return False
+        self.loop.submit(Wake())
+        return True
+
+
+@pytest.fixture
+def mic(client: TestClient) -> FakeMic:
+    runtime: Runtime = client.app.state.runtime  # type: ignore[attr-defined]
+    runtime.mic = FakeMic(runtime.loop)  # type: ignore[assignment]
+    return runtime.mic  # type: ignore[return-value]
+
+
+def test_listen_starts_listening(mic: FakeMic, ws: WebSocketTestSession) -> None:
+    # Tap to talk (ADR 0014): Runtime.start_listening(), like the wake word; the turn starts
+    # in Listening and the mic's utterance (ended by VAD) continues it. Unknown payload
+    # fields are ignored.
     ws.send_json({"v": 0, "type": "listen", "id": "l-1", "payload": {"future": 1}})
     frame = ws.receive_json()
     assert (frame["type"], frame["payload"]["state"]) == ("state", "listening")
     assert re.fullmatch(r"[0-9a-f]{32}", frame["payload"]["trace_id"])  # the turn's trace
 
+    # A press while listening is ignored: no error, no new turn.
+    ws.send_json({"v": 0, "type": "listen", "id": "l-2"})
     ws.send_json({"v": 0, "type": "ping", "id": "after"})
     assert ws.receive_json()["type"] == "pong"
+    assert mic.presses == 2
+
+
+def test_listen_without_a_mic_is_unavailable(ws: WebSocketTestSession) -> None:
+    assert app.state.runtime.mic is None  # no mic hardware in the tests
+    ws.send_json({"v": 0, "type": "listen", "id": "l-3"})
+    reply = ws.receive_json()
+    assert (reply["type"], reply["id"], reply["payload"]["code"]) == (
+        "error",
+        "l-3",
+        "unavailable",
+    )
+
+
+def test_listen_when_the_loop_is_busy() -> None:
+    runtime = SimpleNamespace(loop=SimpleNamespace(busy=True), start_listening=lambda: True)
+    request = protocol.Envelope(v=0, type="listen", id="l-4")
+    reply = _listen(request, runtime)  # type: ignore[arg-type]
+    assert reply is not None and (reply.id, reply.payload["code"]) == ("l-4", "busy")
 
 
 def test_listen_without_runtime_is_unavailable() -> None:

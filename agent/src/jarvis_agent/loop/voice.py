@@ -26,6 +26,13 @@ every event of the turn. An offloaded reply is spoken later under its original i
 
 Each turn is also a ``turn`` span (``jarvis_agent.tracing``) with child spans for its
 stages (``stt``, ``route``, ``llm``; the speech queue adds ``tts`` and ``playback``).
+
+Continuing a cut-off turn (#294): the loop keeps the last voice turn (``_Heard``: its
+utterance, when it ended, and, written by that turn's own task, its transcript and memory
+turns). A ``Wake`` while that turn's reply is routed or spoken, less than
+``continue_window_s`` after it ended, barges in (outcome ``continued``) and the next voice
+utterance is joined to it: one transcript (a ``join`` span; the earlier part is
+re-transcribed if its STT was cut), routed once, replacing the earlier turn in memory.
 """
 
 import asyncio
@@ -35,7 +42,7 @@ import dataclasses
 import logging
 import time
 from collections.abc import Callable, Coroutine
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from jarvis_agent import commands, tracing
@@ -52,7 +59,7 @@ from jarvis_agent.loop.events import (
 from jarvis_agent.loop.source import AudioSource, Cancel, SourceEvent, Utterance, Wake
 from jarvis_agent.routing import Reply, Route, Router, Task
 from jarvis_agent.speech import SpeechQueue
-from jarvis_agent.store import ConversationMemory, StoreError
+from jarvis_agent.store import ConversationMemory, StoreError, Turn
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +70,7 @@ DEFAULT_SYSTEM_PROMPT = (
 CONTEXT_TURNS = 10  # recent conversation turns sent to the LLM
 MAX_OFFLOADS = 4  # heavy tasks running or waiting to be spoken
 MAX_INPUTS = 32  # utterances/wakes queued but not yet handled
+CONTINUE_WINDOW_S = 6.0  # a press this soon after a voice turn ended continues it (#294)
 
 
 class LoopBusy(Exception):
@@ -115,6 +123,26 @@ class _SpeechDone:
     pass
 
 
+@dataclass
+class _Heard:
+    """A voice turn that a re-press may continue (#294). The actor creates it; only that
+    turn's task fills in ``transcript`` (the whole turn's, joined) and ``memory_ids``, so a
+    transcript is never taken from another turn (a typed ``say``)."""
+
+    utterance: Utterance
+    generation: int
+    ended_at: float  # the loop's clock when the utterance (the turn boundary) arrived
+    trace_id: str | None
+    previous: _Heard | None = None  # the turn this one continues
+    transcript: str | None = None  # None until its STT returns
+    memory_ids: list[int] = field(default_factory=list)
+    continuable: bool = True  # False once it ran an app command or other speech followed
+
+    def all_memory_ids(self) -> list[int]:
+        earlier = self.previous.all_memory_ids() if self.previous else []
+        return earlier + self.memory_ids
+
+
 type _Message = SourceEvent | _TurnDone | _FromTurn | _Offload | _Offloaded | _SpeechDone
 type Listener = Callable[[LoopEvent], None]
 
@@ -139,6 +167,8 @@ class VoiceLoop:
         context_turns: int = CONTEXT_TURNS,
         max_offloads: int = MAX_OFFLOADS,
         max_inputs: int = MAX_INPUTS,
+        continue_window_s: float = CONTINUE_WINDOW_S,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if max_offloads < 1:
             raise ValueError("max_offloads must be >= 1")
@@ -154,6 +184,10 @@ class VoiceLoop:
         self._offloads = 0  # dispatched and not yet spoken (running or in _ready)
         self._max_inputs = max_inputs
         self._inputs = 0  # input events queued in _inbox, not yet handled
+        self._continue_window_s = continue_window_s
+        self._clock = clock
+        self._heard: _Heard | None = None  # the last turn, if it was a voice turn
+        self._continuing: _Heard | None = None  # the turn the next utterance continues
 
         self._inbox: asyncio.Queue[_Message] = asyncio.Queue()
         self._state = LoopState.IDLE
@@ -171,6 +205,11 @@ class VoiceLoop:
     @property
     def state(self) -> LoopState:
         return self._state
+
+    @property
+    def busy(self) -> bool:
+        """True when ``submit`` would raise ``LoopBusy``."""
+        return self._inputs >= self._max_inputs
 
     def start(self) -> None:
         if self._runner is not None:
@@ -232,23 +271,39 @@ class VoiceLoop:
     async def _handle(self, message: _Message) -> None:
         match message:
             case Wake():
-                await self._barge_in()
-                self._begin(new_trace_id(), "wake_word")
+                if self._state is LoopState.LISTENING:
+                    continued = self._continuing  # a second wake keeps what it continues
+                else:
+                    continued = self._continuable()
+                await self._barge_in(outcome="continued" if continued else "barged_in")
+                self._continuing = continued
+                if continued is not None:
+                    self._begin(new_trace_id(), "continuation", continues=continued.trace_id)
+                else:
+                    self._begin(new_trace_id(), "wake_word")
                 self._set(LoopState.LISTENING)
             case Cancel():
                 if self._state is LoopState.LISTENING:
+                    self._continuing = None
                     self._set(LoopState.IDLE, outcome="cancelled")
             case Utterance():
                 # The utterance after a wake word continues that turn.
                 woken = self._state is LoopState.LISTENING and message.trace_id is None
+                continued = self._continuing if woken and message.audio is not None else None
+                self._continuing = None
                 await self._barge_in(keep=woken)
                 if not (woken and self._trace):
                     source = "voice" if message.audio is not None else "say"
                     self._begin(message.trace_id or new_trace_id(), source)
                 self._set(LoopState.LISTENING)
                 self._set(LoopState.ROUTING)  # the utterance is the turn boundary
+                heard = None
+                if message.audio is not None:
+                    trace_id = self._trace.trace_id if self._trace else None
+                    heard = _Heard(message, self._generation, self._clock(), trace_id, continued)
+                self._heard = heard
                 self._turn = asyncio.create_task(
-                    self._reply(message, self._generation), name="voice-turn"
+                    self._reply(message, self._generation, heard), name="voice-turn"
                 )
             case _FromTurn(generation, event):
                 if generation != self._generation:
@@ -282,6 +337,23 @@ class VoiceLoop:
             case _SpeechDone():
                 self._idle_if_silent()
 
+    def _continuable(self) -> _Heard | None:
+        """The voice turn a ``Wake`` now would continue: the current turn, still routing or
+        speaking its reply, which ended less than ``continue_window_s`` ago."""
+        heard = self._heard
+        if (
+            heard is None
+            or not heard.continuable
+            or heard.generation != self._generation
+            or self._state not in (LoopState.ROUTING, LoopState.SPEAKING)
+        ):
+            return None
+        elapsed = self._clock() - heard.ended_at
+        if elapsed >= self._continue_window_s:
+            log.debug("too late to continue the turn", extra=kv(elapsed_ms=round(elapsed * 1000)))
+            return None
+        return heard
+
     def _idle_if_silent(self) -> None:
         """Speaking -> Idle once no turn is being produced and nothing is left to play."""
         if self._state is LoopState.SPEAKING and self._turn is None and not self._speech.speaking:
@@ -304,11 +376,11 @@ class VoiceLoop:
         handle.add_done_callback(lambda done: self._inbox.put_nowait(_Offloaded(done, trace_id)))
         self._set(LoopState.IDLE, outcome="offloaded")  # dispatched: the loop stays responsive
 
-    async def _barge_in(self, *, keep: bool = False) -> None:
+    async def _barge_in(self, *, keep: bool = False, outcome: str = "barged_in") -> None:
         """A new turn wins: drop the reply being produced and silence speech. The current
-        turn's trace ends, unless ``keep`` (the utterance of a wake-word turn)."""
+        turn's trace ends (``outcome``), unless ``keep`` (the utterance of a wake-word turn)."""
         if self._trace is not None and not keep:
-            self._finish("barged_in")
+            self._finish(outcome)
         self._generation += 1
         turn, self._turn = self._turn, None
         if turn is not None:
@@ -327,6 +399,8 @@ class VoiceLoop:
         ):
             reply, trace_id = self._ready.popleft()
             self._offloads -= 1
+            if self._heard is not None:  # other speech followed: a press is a new turn
+                self._heard.continuable = False
             text, degraded = (SORRY, True) if reply is None else (reply.text, reply.degraded)
             if self._trace is None and trace_id is not None:
                 # The loop is free: its turn resumes, and Speaking -> Idle finishes it.
@@ -356,21 +430,31 @@ class VoiceLoop:
 
     # ---- one turn ----------------------------------------------------------------------
 
-    async def _reply(self, utterance: Utterance, generation: int) -> None:
+    async def _reply(self, utterance: Utterance, generation: int, heard: _Heard | None) -> None:
         """The turn task. It never changes the state itself: state changes and events go
-        through the inbox (``_post``), so the actor applies them in order."""
+        through the inbox (``_post``), so the actor applies them in order. ``heard``: this
+        turn's record, if it is a voice turn (it fills in the transcript and memory ids)."""
         speech_turn: int | None = None
         try:
-            text = await self._transcribe(utterance)
+            if heard is not None and heard.previous is not None:
+                text = await self._join(heard.previous, utterance)
+            else:
+                text = await self._transcribe(utterance)
+            if heard is not None:
+                heard.transcript = text
             if not text:
                 log.debug("nothing was said")
                 self._post(generation, StateChanged(LoopState.IDLE))  # nothing was said
             else:
                 self._post(generation, Transcript(text))
                 if (command := commands.match(text)) is not None:
+                    if heard is not None:
+                        heard.continuable = False  # the app already ran it
                     speech_turn = self._command(generation, command)
                 else:
-                    speech_turn = await self._answer(generation, text, deep=utterance.deep)
+                    speech_turn = await self._answer(
+                        generation, text, deep=utterance.deep, heard=heard
+                    )
         except asyncio.CancelledError:
             raise
         except Exception:  # STT, store or no local LLM: say so rather than go silent
@@ -380,9 +464,16 @@ class VoiceLoop:
             self._post(generation, ReplyText(text=SORRY, done=True, spoken=spoken))
         self._inbox.put_nowait(_TurnDone(generation, speech_turn))
 
-    async def _answer(self, generation: int, text: str, *, deep: bool) -> int | None:
-        """Remember the utterance, route it, and answer it (hot) or offload it (heavy)."""
-        await self._memory.append("user", text)
+    async def _answer(
+        self, generation: int, text: str, *, deep: bool, heard: _Heard | None = None
+    ) -> int | None:
+        """Remember the utterance, route it, and answer it (hot) or offload it (heavy). A
+        continued turn first replaces the turn it continues in memory."""
+        if heard is not None and heard.previous is not None:
+            await self._forget(heard.previous.all_memory_ids())
+        user_turn = await self._memory.append("user", text)
+        if heard is not None:
+            heard.memory_ids.append(user_turn.id)
         # Route on the new utterance alone: a long conversation history must not push every
         # later turn onto the heavy route.
         user: list[ChatMessage] = [{"role": "user", "content": text}]
@@ -395,7 +486,7 @@ class VoiceLoop:
             self._inbox.put_nowait(_Offload(generation, messages))
             return None
         budget = self._router.policy.max_hot_chars
-        return await self._stream(generation, await self._context(budget))
+        return await self._stream(generation, await self._context(budget), heard)
 
     def _command(self, generation: int, command: commands.AppCommand) -> int:
         """A fixed phrase asked the app to do something: confirm it, then send the command.
@@ -408,6 +499,29 @@ class VoiceLoop:
         self._post(generation, ReplyText(text=reply, done=True, spoken=spoken))
         self._post(generation, Command(command.value))
         return speech_turn
+
+    async def _join(self, previous: _Heard, utterance: Utterance) -> str:
+        """A continued turn: the earlier part's transcript (re-transcribed if its STT was
+        cut by the barge-in) and the new one, as one utterance."""
+        with tracing.span("join", retranscribed=previous.transcript is None) as span:
+            before, after = await asyncio.gather(
+                self._text_of(previous), self._transcribe(utterance)
+            )
+            text = _joined(before, after)
+            span.set(chars=len(text))
+        log.info("turn continued", extra=kv(continues=previous.trace_id))
+        return text
+
+    async def _text_of(self, heard: _Heard) -> str:
+        """A voice turn's whole transcript, transcribing it now if it isn't known yet."""
+        if heard.transcript is not None:
+            return heard.transcript
+        if heard.previous is None:
+            return await self._transcribe(heard.utterance)
+        before, after = await asyncio.gather(
+            self._text_of(heard.previous), self._transcribe(heard.utterance)
+        )
+        return _joined(before, after)
 
     async def _transcribe(self, utterance: Utterance) -> str:
         if utterance.text is not None:
@@ -423,7 +537,9 @@ class VoiceLoop:
         log.log(TRACE, "heard text", extra=kv(text=text))  # user text: TRACE only
         return text
 
-    async def _stream(self, generation: int, messages: list[ChatMessage]) -> int:
+    async def _stream(
+        self, generation: int, messages: list[ChatMessage], heard: _Heard | None = None
+    ) -> int:
         """Hot path: stream the local LLM into speech as it generates."""
         provider = self._router.hot()
         llm = provider.backend
@@ -465,7 +581,9 @@ class VoiceLoop:
         span.end()  # a no-op if it failed above
         log.debug("reply streamed", extra=kv(duration_ms=_ms_since(started), chars=len(text)))
         log.log(TRACE, "reply text", extra=kv(text=text))
-        await self._remember(text)  # best-effort: done is sent even if this fails
+        remembered = await self._remember(text)  # best-effort: done is sent even if it fails
+        if heard is not None and remembered is not None:
+            heard.memory_ids.append(remembered.id)
         self._post(generation, ReplyText(text=text, done=True, spoken=spoken))
         return turn
 
@@ -481,13 +599,21 @@ class VoiceLoop:
 
     # ---- helpers -----------------------------------------------------------------------
 
-    async def _remember(self, reply: str) -> None:
+    async def _remember(self, reply: str) -> Turn | None:
         """Store an assistant turn, best-effort: a store failure is logged and must not cut
         the reply short (stores raise ``StoreError``; ``SqliteStore`` wraps sqlite3 errors)."""
         try:
-            await self._memory.append("assistant", reply)
+            return await self._memory.append("assistant", reply)
         except StoreError:
             log.error("could not store the reply", exc_info=True)
+            return None
+
+    async def _forget(self, ids: list[int]) -> None:
+        """Drop a continued turn's memory, best-effort: if it fails, it stays as context."""
+        try:
+            await self._memory.forget(ids)
+        except StoreError:
+            log.error("could not forget the continued turn", exc_info=True)
 
     def _post(self, generation: int, event: LoopEvent) -> None:
         """From the turn task: have the actor apply ``event`` (see ``_FromTurn``)."""
@@ -536,14 +662,14 @@ class VoiceLoop:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    def _begin(self, trace_id: str, source: str) -> None:
+    def _begin(self, trace_id: str, source: str, **attributes: Any) -> None:
         """Start a turn's trace. The actor's context holds its id, so the turn task and
         offloaded work (created from it) log under it too."""
         set_trace_id(trace_id)
-        span = tracing.start_span("turn", parent=None, source=source)
+        span = tracing.start_span("turn", parent=None, source=source, **attributes)
         tracing.activate(span)
         self._trace = _Trace(trace_id, time.monotonic(), span)
-        log.info("turn started", extra=kv(trace_id=trace_id, source=source))
+        log.info("turn started", extra=kv(trace_id=trace_id, source=source, **attributes))
 
     def _finish(self, outcome: str) -> None:
         if self._trace is None:
@@ -578,6 +704,10 @@ class VoiceLoop:
 def _model(backend: object) -> str:
     """The model a backend serves, for spans: its ``model``, else its class name."""
     return str(getattr(backend, "model", None) or type(backend).__name__)
+
+
+def _joined(*parts: str) -> str:
+    return " ".join(part for part in parts if part)
 
 
 def _ms_since(started: float) -> int:

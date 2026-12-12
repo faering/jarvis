@@ -9,6 +9,7 @@ stateDiagram-v2
   Idle --> Listening: wake word / touch / listen (tap to talk)
   Listening --> Idle: timeout / cancel
   Listening --> Routing: turn boundary (end of utterance)
+  Routing --> Listening: re-press (continue the turn)
   Routing --> Speaking: local response (1-4B)
   Routing --> Offloaded: heavy task
   Offloaded --> Idle: dispatched (async)
@@ -27,6 +28,7 @@ stateDiagram-v2
 ## Invariants
 - Speaking never blocks the loop (producer/consumer queue).
 - A barge-in during Speaking jumps straight back to Listening.
+- A re-press soon after a cut-off continues that turn (see Listening).
 
 ## Implementation
 `jarvis_agent.loop.VoiceLoop` runs it: one actor task owns the state; input comes from an
@@ -45,12 +47,24 @@ sends `Wake`, opens the mic and runs WebRTC VAD on 30 ms frames: speech starts w
 300 ms is voiced (300 ms before that is kept), and the turn ends after
 `[listening] end_silence_ms` (default 800, `JARVIS_LISTEN_END_SILENCE_MS`) of silence, or
 at `max_utterance_s`. The WAV goes to STT as the `Utterance`; no speech within
-`listen_timeout_s` is a `Cancel`. A press while listening is ignored. The last turn's end
-time and transcript are kept (`MicSource.last_turn`) for continuing a cut-off turn (#294).
-Tune on the Pi with `python -m jarvis_agent.ears --out heard.wav`.
+`listen_timeout_s` is a `Cancel`. A press while listening is ignored. Tune on the Pi with
+`python -m jarvis_agent.ears --out heard.wav`.
+
+**Continuing a cut-off turn (#294):** a press while the reply to a voice turn is routed or
+spoken, less than `[listening] continue_window_s` (default 6, `JARVIS_LISTEN_CONTINUE_WINDOW_S`,
+0 = off) after that turn ended, barges in (turn outcome `continued`) and joins the next
+utterance to it: one `transcript` with both parts (the app shows it as one user turn),
+routed once, replacing the cut-off turn in memory. Its trace is a new `turn` with
+`source=continuation` and `continues=<trace id>`; a `join` span wraps the STT (the earlier
+part is transcribed again if its STT was cut). Later than that, after the reply was heard
+(Idle), after an app command or a heavy (offloaded) route, a press starts a new turn and
+memory keeps the earlier one as context. The loop tracks the transcript per utterance
+itself, so a typed `say` is never taken for a voice turn. Listening starts at the press
+either way: the mic opens before the loop has wound down the cancelled reply.
 
 WebSocket (envelope v0, additive): client `say` {text, deep?} and `listen` {} (tap to
-talk, a `Wake`; VAD ends the turn, ADR 0014); agent `state` {state},
+talk, `Runtime.start_listening()`; VAD ends the turn, ADR 0014; `error: unavailable` without
+a mic, `busy` when input is backed up, ignored while listening); agent `state` {state},
 `transcript` {text}, `reply` {delta, done: false, degraded} while streaming, then
 `reply` {text, done: true, degraded, spoken?}. `done` means the reply is complete; storing
 it in memory is best-effort (a failure is logged). `spoken: false` means the speech queue

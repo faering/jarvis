@@ -6,8 +6,9 @@ captures until the VAD finds the turn boundary, then reports the ``Utterance`` (
 STT), or ``Cancel`` if nobody spoke before the listen timeout. A press while already
 listening is ignored.
 
-The last turn heard is kept (``last_turn``: when it ended and, once the loop has
-transcribed it, its transcript), so a re-press soon after a cut-off can continue it (#294).
+The last turn heard is kept (``last_turn``: when and how it ended) for tuning. Continuing
+a cut-off turn (#294) is the voice loop's job: only it knows which utterance a transcript
+belongs to.
 
 Capture runs as its own task; the VAD is microseconds per 30 ms frame, so it runs inline.
 TODO(#148): spans for capture (listening -> utterance) once turn tracing lands.
@@ -15,7 +16,6 @@ TODO(#148): spans for capture (listening -> utterance) once turn tracing lands.
 
 import asyncio
 import contextlib
-import dataclasses
 import io
 import logging
 import time
@@ -27,7 +27,6 @@ from jarvis_agent.ears.config import ListenSettings
 from jarvis_agent.ears.device import SAMPLE_RATE, SAMPLE_WIDTH, MicDevice
 from jarvis_agent.ears.vad import FRAME_MS, Endpointer, EndReason, Vad, WebRtcVad
 from jarvis_agent.logs import kv
-from jarvis_agent.loop.events import LoopEvent, LoopState, StateChanged, Transcript
 from jarvis_agent.loop.source import Cancel, SourceEvent, Utterance, Wake
 
 log = logging.getLogger(__name__)
@@ -39,12 +38,11 @@ FRAME_BYTES = SAMPLE_RATE * FRAME_MS // 1000 * SAMPLE_WIDTH
 @dataclass(frozen=True)
 class HeardTurn:
     """The last utterance the mic heard. ``ended_at``: ``time.monotonic()`` when the VAD
-    ended it. ``transcript``: the loop's STT of it, None until then (or if it was empty)."""
+    ended it."""
 
     ended_at: float
     duration_ms: int
     reason: EndReason
-    transcript: str | None = None
 
 
 class MicSource:
@@ -63,7 +61,6 @@ class MicSource:
         self._events: asyncio.Queue[SourceEvent | None] = asyncio.Queue()  # None = closed
         self._capture: asyncio.Task[None] | None = None
         self._closed = False
-        self._awaiting_transcript = False
         self.last_turn: HeardTurn | None = None
 
     @property
@@ -74,7 +71,6 @@ class MicSource:
         """Start a turn now (never blocks). False if already listening or closed."""
         if self._closed or self._capture is not None:
             return False
-        self._awaiting_transcript = False
         self._events.put_nowait(Wake())
         self._capture = asyncio.create_task(self._listen(), name="mic-capture")
         return True
@@ -82,17 +78,6 @@ class MicSource:
     async def events(self) -> AsyncIterator[SourceEvent]:
         while (event := await self._events.get()) is not None:
             yield event
-
-    def on_loop_event(self, event: LoopEvent) -> None:
-        """Subscribe this to the voice loop: it records the transcript of the turn just
-        heard. Back to Idle without one means STT heard nothing (or the turn was cut)."""
-        if not self._awaiting_transcript or self.last_turn is None:
-            return
-        if isinstance(event, Transcript):
-            self.last_turn = dataclasses.replace(self.last_turn, transcript=event.text)
-            self._awaiting_transcript = False
-        elif isinstance(event, StateChanged) and event.state is LoopState.IDLE:
-            self._awaiting_transcript = False
 
     async def aclose(self) -> None:
         self._closed = True
@@ -123,7 +108,6 @@ class MicSource:
         audio = endpointer.audio()
         duration_ms = len(audio) * 1000 // (SAMPLE_RATE * SAMPLE_WIDTH)
         self.last_turn = HeardTurn(self._clock(), duration_ms, reason)
-        self._awaiting_transcript = True
         log.info(
             "utterance heard",
             extra=kv(
