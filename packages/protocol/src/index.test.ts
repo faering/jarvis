@@ -220,8 +220,9 @@ describe("listen", () => {
 describe("asAlert", () => {
   it("guards exactly the fields the schema defines", () => {
     expect(Object.keys(def("alert").properties).sort()).toEqual(
-      ["code", "message"].sort(),
+      ["active", "code", "message"].sort(),
     );
+    expect(def("alert").properties.active?.type).toBe("boolean");
   });
 
   it.each(def("alert").examples)("accepts the example %j", (example) => {
@@ -231,6 +232,19 @@ describe("asAlert", () => {
   it("keeps an unknown code", () => {
     const later = { code: "disk_full", message: "Disk is full." };
     expect(asAlert(later)).toEqual(later);
+  });
+
+  it("keeps active only when it is a boolean", () => {
+    const base = { code: "log_budget", message: "Hi." };
+    expect(asAlert({ ...base, active: false })).toEqual({
+      ...base,
+      active: false,
+    });
+    expect(asAlert({ ...base, active: true })).toEqual({
+      ...base,
+      active: true,
+    });
+    expect(asAlert({ ...base, active: "no" })).toEqual(base);
   });
 
   it.each([

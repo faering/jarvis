@@ -168,12 +168,19 @@ export function asCommand(
 export interface AlertPayload {
   code: string;
   message: string;
+  /** false: the alert with this code and message is over (#299); absent means on. */
+  active?: boolean;
 }
 
-/** The alert in an `alert` payload, or null when code or message is missing or empty. */
+/**
+ * The alert in an `alert` payload, or null when code or message is missing or empty. A
+ * non-boolean `active` is dropped (the alert counts as on).
+ */
 export function asAlert(payload: Record<string, unknown>): AlertPayload | null {
-  const { code, message } = payload;
+  const { code, message, active } = payload;
   if (typeof code !== "string" || code === "") return null;
   if (typeof message !== "string" || message === "") return null;
-  return { code, message };
+  return typeof active === "boolean"
+    ? { code, message, active }
+    : { code, message };
 }

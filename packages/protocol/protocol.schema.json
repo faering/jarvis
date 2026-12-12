@@ -436,7 +436,7 @@
       "examples": [{}]
     },
     "alert": {
-      "description": "agent -> app: something the user should know outside a turn, shown as a banner (later also spoken, via the notification policy #71). Sent when raised, and again to each client that connects while it is still active. The app shows message as-is.",
+      "description": "agent -> app: something the user should know outside a turn, shown as a banner (later also spoken, via the notification policy #71). Sent when raised, and again to each client that connects while it is still active; sent once more with active false when it is over. The app shows message as-is.",
       "type": "object",
       "properties": {
         "code": {
@@ -448,6 +448,10 @@
           "description": "Human-readable, one sentence.",
           "type": "string",
           "minLength": 1
+        },
+        "active": {
+          "description": "Absent or true: the alert is on. false: the alert with this code and message is over (e.g. log usage dropped below the clear threshold), so the app removes its banner (#299). Optional and additive: an older app ignores it.",
+          "type": "boolean"
         }
       },
       "required": ["code", "message"],
@@ -455,6 +459,11 @@
         {
           "code": "log_budget",
           "message": "Logs are at 81% of their 20 GiB budget."
+        },
+        {
+          "code": "log_budget",
+          "message": "Logs are at 81% of their 20 GiB budget.",
+          "active": false
         }
       ]
     }

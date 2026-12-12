@@ -1,6 +1,7 @@
 """The log budget watcher (#150), against a fake folder and clock."""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -70,9 +71,12 @@ async def test_folder_alert_once_then_again_after_dropping_below_clear(
     _write(tmp_path, "jarvis-agent-2026-12-01.log", 700)
     assert await watcher.check() == [] and watcher.active == [alert]  # 70% is not below 70%
     _write(tmp_path, "jarvis-agent-2026-12-01.log", 699)
-    assert await watcher.check() == [] and watcher.active == []
+    cleared = replace(alert, active=False)  # same code and message: the app drops it
+    assert await watcher.check() == [cleared] and watcher.active == []
+    assert heard == [alert, cleared]
+    assert await watcher.check() == []  # cleared once
     _write(tmp_path, "jarvis-agent-2026-12-01.log", 850)
-    assert len(await watcher.check()) == 1 and len(heard) == 2
+    assert len(await watcher.check()) == 1 and len(heard) == 3
 
 
 async def test_daily_cap_alert_per_component_and_a_new_day_clears_it(tmp_path: Path) -> None:
@@ -85,7 +89,7 @@ async def test_daily_cap_alert_per_component_and_a_new_day_clears_it(tmp_path: P
     assert alert.message == "Today's app log is at 85% of its 0 MiB daily cap."
 
     clock.now = datetime(2026, 12, 13, 0, 1, tzinfo=UTC)  # UTC midnight: today's file is new
-    assert await watcher.check() == [] and watcher.active == []
+    assert await watcher.check() == [replace(alert, active=False)] and watcher.active == []
     _write(tmp_path, "jarvis-app-2026-12-13.log", 90)
     assert [a.scope for a in await watcher.check()] == ["app"]
 
@@ -168,3 +172,8 @@ def test_ws_client_gets_active_alerts_on_connect_and_new_ones_live(
             assert client.portal.call(watcher.check)
             frame = ws.receive_json()
             assert frame["type"] == "alert" and "agent log" in frame["payload"]["message"]
+            watcher.daily_cap = 10**9  # back under: the client hears the alert is over
+            assert client.portal.call(watcher.check)
+            frame = ws.receive_json()
+            assert frame["type"] == "alert" and frame["payload"]["active"] is False
+            assert "agent log" in frame["payload"]["message"]
