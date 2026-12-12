@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import schema from "../protocol.schema.json" with { type: "json" };
 import {
+  asAlert,
   asCommand,
   asError,
   COMMAND_NAMES,
@@ -213,5 +214,32 @@ describe("listen", () => {
     });
     expect(def("listen").examples).toContainEqual(built.payload);
     expect(def("listen").required).toEqual([]);
+  });
+});
+
+describe("asAlert", () => {
+  it("guards exactly the fields the schema defines", () => {
+    expect(Object.keys(def("alert").properties).sort()).toEqual(
+      ["code", "message"].sort(),
+    );
+  });
+
+  it.each(def("alert").examples)("accepts the example %j", (example) => {
+    expect(asAlert(example)).toEqual(example);
+  });
+
+  it("keeps an unknown code", () => {
+    const later = { code: "disk_full", message: "Disk is full." };
+    expect(asAlert(later)).toEqual(later);
+  });
+
+  it.each([
+    {},
+    { code: "log_budget" },
+    { code: "log_budget", message: "" },
+    { code: "", message: "Hi." },
+    { code: 1, message: "Hi." },
+  ])("rejects %j", (payload) => {
+    expect(asAlert(payload)).toBeNull();
   });
 });

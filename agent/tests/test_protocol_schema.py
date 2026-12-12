@@ -143,6 +143,8 @@ def test_schema_examples_are_valid_envelopes(kind: str, example: dict[str, Any])
         ("reply", {"delta": "Hel", "done": True, "degraded": False}),
         ("reply", {"text": "Hello!", "done": True}),
         ("state", {"state": "idle", "trace_id": "4BF92F35"}),
+        ("alert", {"code": "log_budget"}),
+        ("alert", {"code": "log_budget", "message": ""}),
     ],
 )
 def test_schema_rejects_bad_payloads(kind: str, payload: dict[str, Any]) -> None:
@@ -160,6 +162,7 @@ def test_schema_rejects_bad_payloads(kind: str, payload: dict[str, Any]) -> None
         protocol.transcript("hello", trace_id=TRACE_ID),
         protocol.reply(delta="Hel", done=False, degraded=False, trace_id=TRACE_ID),
         protocol.reply(text="Hello!", done=True, degraded=False, trace_id=TRACE_ID),
+        protocol.alert("log_budget", "Logs are at 80% of their 20 GiB budget."),
     ],
     ids=lambda frame: frame.type + ("+trace" if "trace_id" in frame.payload else ""),
 )

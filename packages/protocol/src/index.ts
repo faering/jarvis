@@ -21,6 +21,7 @@ export const MESSAGE_TYPES = [
   "reply",
   "command",
   "listen",
+  "alert",
 ] as const;
 
 export type MessageType = (typeof MESSAGE_TYPES)[number];
@@ -158,4 +159,21 @@ export function asCommand(
   if (typeof name !== "string") return null;
   if (!(COMMAND_NAMES as readonly string[]).includes(name)) return null;
   return { name: name as CommandName };
+}
+
+/**
+ * Something the user should know outside a turn (agent -> app), shown as a banner, e.g.
+ * `log_budget` (#150). Codes are open: an unknown code is shown like any other.
+ */
+export interface AlertPayload {
+  code: string;
+  message: string;
+}
+
+/** The alert in an `alert` payload, or null when code or message is missing or empty. */
+export function asAlert(payload: Record<string, unknown>): AlertPayload | null {
+  const { code, message } = payload;
+  if (typeof code !== "string" || code === "") return null;
+  if (typeof message !== "string" || message === "") return null;
+  return { code, message };
 }
