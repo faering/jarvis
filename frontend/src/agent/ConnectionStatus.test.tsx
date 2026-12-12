@@ -19,7 +19,7 @@ const render = (snapshot: Partial<AgentSnapshot>) =>
 describe("ConnectionStatus", () => {
   it("shows the state and agent version when open", () => {
     const html = render({});
-    expect(html).toContain("Connected");
+    expect(html).toContain("Agent: Connected");
     expect(html).toContain("agent v1.2.3");
     expect(html).not.toContain("Retry");
   });

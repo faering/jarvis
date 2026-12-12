@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod logging;
+mod network;
 mod update;
 
 use tauri::Manager;
@@ -48,6 +49,7 @@ fn main() {
                 window.set_fullscreen(true)?;
             }
             update::watch(app.handle());
+            network::watch(app.handle());
             Ok(())
         })
         // Only the webview's `log` command: logging::init() installed the logger.
@@ -55,7 +57,8 @@ fn main() {
         .plugin(logging::level_plugin())
         .invoke_handler(tauri::generate_handler![
             minimize_window,
-            update::restart_app
+            update::restart_app,
+            network::network_status
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {

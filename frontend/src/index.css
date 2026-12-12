@@ -57,11 +57,20 @@ body,
   height: 100%;
 }
 
+/* Top-right corner: the agent pill, the network pill below it (#229). */
+.status-pills {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  align-self: flex-start;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
 .connection {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin-left: auto;
   padding: 0.25rem 0.75rem;
   border-radius: 999px;
   background: #1e293b;
@@ -82,6 +91,48 @@ body,
 .connection-incompatible .connection-dot,
 .connection-closed .connection-dot {
   background: #ef4444;
+}
+
+.network-ok .connection-dot {
+  background: #22c55e;
+}
+
+.network-down .connection-dot {
+  background: #ef4444;
+}
+
+/* Wi-Fi signal: four rising bars, lit up to the strength. */
+.network-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 0.75rem;
+}
+
+.network-bars > span {
+  width: 3px;
+  border-radius: 1px;
+  background: #334155;
+}
+
+.network-bars > span:nth-child(1) {
+  height: 25%;
+}
+
+.network-bars > span:nth-child(2) {
+  height: 50%;
+}
+
+.network-bars > span:nth-child(3) {
+  height: 75%;
+}
+
+.network-bars > span:nth-child(4) {
+  height: 100%;
+}
+
+.network-bars > .on {
+  background: #94a3b8;
 }
 
 .connection-version {

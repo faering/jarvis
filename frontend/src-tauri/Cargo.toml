@@ -14,9 +14,14 @@ tauri = { version = "=2.11.6", features = [] }
 tauri-plugin-log = "=2.9.2"
 log = { version = "0.4", features = ["kv"] }
 time = "0.3"
+serde = { version = "1", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false }
+# NetworkManager over the system bus (#229); its built-in runtime on our own thread.
+zbus = { version = "6.6", default-features = false, features = ["default-rt", "proxy"] }
 
 [dev-dependencies]
 time = { version = "0.3", features = ["macros"] }
+serde_json = "1"
 
 [profile.release]
 codegen-units = 1
