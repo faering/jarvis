@@ -31,3 +31,40 @@ IT_NETWORK=1 scripts/integration-test.sh                  # agent × app, in the
 ```
 pre-commit runs format and lint on commit, tests on push. How we work (commits, releases,
 PRs): [AGENTS.md](../AGENTS.md).
+
+## Secret scanning
+The repo is public, so a secret must never leave the machine. [Betterleaks](https://github.com/betterleaks/betterleaks)
+(pinned in `.pre-commit-config.yaml`, v1 stable line) checks every layer, the same way for a
+human and an autonomous agent:
+
+| Layer | Scans | Skippable? |
+|-------|-------|------------|
+| pre-commit hook `betterleaks` | staged changes | locally (`--no-verify`, `SKIP`) |
+| pre-push hook `betterleaks-push` (`scripts/secret-scan.sh`) | the commits being pushed | locally |
+| CI job `secrets` (in `ci-ok`, so it gates the merge) | every commit of the PR, or of the push to `main` | no |
+| GitHub push protection | every push | no |
+
+- **Config:** `.betterleaks.toml` (built-in rules plus a narrow allowlist). CI uses the
+  **base** commit's copy, so an allowlist entry takes effect only once merged: put it in its
+  own PR. Inline `betterleaks:allow` / `gitleaks:allow` markers are ignored everywhere.
+- **Full history, by hand:** `pre-commit run betterleaks-push --hook-stage pre-push --all-files`.
+- **Bumping:** set `rev` deliberately; v2 is a release candidate until it is final.
+
+### When a secret is found
+1. **Only staged or only committed locally (never pushed):** remove it from the files (load
+   it from the environment or `.env`, which is git-ignored), then `git commit --amend` or
+   `git rebase -i` to drop it from the local commits. It never left the machine: done.
+2. **Pushed, even to a branch or for a second:** treat it as leaked (public repo, forks and
+   caches). **Rotate first:** revoke it at the provider and issue a new one. Only then
+   clean up.
+3. **Then rewrite history** (optional once rotated; GitHub's
+   [removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)):
+   ```sh
+   git clone --mirror https://github.com/faering/jarvis.git jarvis-clean && cd jarvis-clean
+   printf '%s==>REMOVED\n' 'the-secret-value' > ../replace.txt   # never commit this file
+   uvx git-filter-repo --sensitive-data-removal --replace-text ../replace.txt
+   git push --force --mirror origin   # the main ruleset may need a temporary bypass
+   ```
+   Then everyone re-clones, and if `.git/filter-repo/changed-refs` lists `refs/pull/*`,
+   ask GitHub Support to purge them (give the repo and the first changed commit, never the
+   value).
