@@ -124,6 +124,9 @@ cd ~/src/jarvis && git pull && sudo scripts/pi/setup.sh
   `/etc/xdg/autostart/jarvis.desktop`). Minimize it with Ctrl+M or by asking Jarvis
   ("minimize"), and bring it back from the taskbar. Close it with Alt+F4; start it again
   from the menu (windowed) or with `jarvis-app --fullscreen`.
+- **Talk to Jarvis:** tap Space (tap to talk, ADR 0014); a "Listening" badge shows while it
+  listens, and a pause ends your turn. Any other key opens the text input. Another key:
+  build the app with `VITE_TALK_KEY` set to a `KeyboardEvent.code` (e.g. `F2`).
 - **Bluetooth keyboard:** run `bluetoothctl`, then `power on`, `agent on`, `default-agent`,
   `scan on`; put the keyboard in pairing mode, then `pair <MAC>` (type the PIN shown on the
   keyboard + Enter), `trust <MAC>` (reconnects after reboots), `connect <MAC>`, `quit`.

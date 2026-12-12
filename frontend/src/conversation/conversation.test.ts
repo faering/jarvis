@@ -5,6 +5,7 @@ import {
   captionsOf,
   EMPTY_CONVERSATION,
   expire,
+  isListenId,
   isSayId,
   said,
   type Conversation,
@@ -93,6 +94,24 @@ describe("applyFrame", () => {
     expect(unrelated).toBe(EMPTY_CONVERSATION);
   });
 
+  it("shows an error answering a tap to talk as a short caption", () => {
+    const c = run([
+      frame("error", { code: "busy", message: "try again" }, "listen-2"),
+    ]);
+    expect(c.jarvis).toMatchObject({ tone: "error" });
+    expect(c.jarvis?.text).toBe("I can't listen right now: try again.");
+  });
+
+  it("shows a spoken turn: listening, then the heard words as your line", () => {
+    const c = run([
+      frame("state", { state: "listening", trace_id: TRACE }),
+      frame("transcript", { text: "What's on today?", trace_id: TRACE }),
+      frame("state", { state: "routing", trace_id: TRACE }),
+    ]);
+    expect(c.loop).toBe("routing");
+    expect(captionsOf(c)).toEqual([{ who: "user", text: "What's on today?" }]);
+  });
+
   it("ignores malformed payloads and other frame types", () => {
     const frames = [
       frame("transcript", { text: 42 }),
@@ -125,9 +144,12 @@ describe("said, expire and captionsOf", () => {
     expect(expire(streaming, 9999, 1)).toBe(streaming);
   });
 
-  it("recognises say ids", () => {
+  it("recognises say and listen ids", () => {
     expect(isSayId("say-1")).toBe(true);
     expect(isSayId("ping-1")).toBe(false);
     expect(isSayId(null)).toBe(false);
+    expect(isListenId("listen-1")).toBe(true);
+    expect(isListenId("say-1")).toBe(false);
+    expect(isListenId(null)).toBe(false);
   });
 });

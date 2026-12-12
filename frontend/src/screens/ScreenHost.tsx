@@ -104,6 +104,12 @@ export function ScreenHost({
         </Suspense>
         <ConversationOverlay captions={captions} />
       </div>
+      {state === "listening" && (
+        <div className="listening" role="status">
+          <span className="listening-dot" aria-hidden="true" />
+          Listening
+        </div>
+      )}
       {input}
       <nav
         className="switcher"

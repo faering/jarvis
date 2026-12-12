@@ -33,6 +33,24 @@ describe("ScreenHost", () => {
     expect(html).toContain("screen-quiet"); // idle may dim
   });
 
+  it.each(SCREEN_IDS)("shows the listening badge on %s", async (screen) => {
+    const html = await render(screen, {
+      state: "listening",
+      expression: "neutral",
+    });
+    expect(html).toContain('class="listening" role="status"');
+    expect(html).toContain("Listening");
+    expect(html).not.toContain("screen-quiet");
+  });
+
+  it.each(["idle", "thinking", "speaking", "disconnected"] as const)(
+    "shows no listening badge while %s",
+    async (state) => {
+      const html = await render("face", { state, expression: "neutral" });
+      expect(html).not.toContain('class="listening"');
+    },
+  );
+
   it("mounts only the shown screen", async () => {
     const html = await render("face", { state: "idle", expression: "neutral" });
     expect(html).not.toContain(LABEL.orb);

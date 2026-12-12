@@ -38,6 +38,11 @@ export function isSayId(id: string | null): boolean {
   return id?.startsWith("say-") ?? false;
 }
 
+/** The error frames that answer a tap to talk (ours are `listen-N`). */
+export function isListenId(id: string | null): boolean {
+  return id?.startsWith("listen-") ?? false;
+}
+
 /** What you typed, shown at once (the agent's `transcript` confirms it). */
 export function said(c: Conversation, text: string, now: number): Conversation {
   return { ...c, user: { who: "user", text }, jarvis: null, changedAt: now };
@@ -76,10 +81,15 @@ export function applyFrame(
       return c;
     }
     case "error": {
-      // Only errors answering a turn; connection-level ones show in the status pill.
-      if (!isSayId(frame.id) && typeof p.trace_id !== "string") return c;
+      // Only errors answering a turn or a tap to talk (busy, unavailable, or an older
+      // agent's unknown_type); connection-level ones show in the status pill.
+      const listen = isListenId(frame.id);
+      if (!listen && !isSayId(frame.id) && typeof p.trace_id !== "string") {
+        return c;
+      }
       const { message } = asError(p);
-      const text = `I can't answer that right now: ${message || "unknown error"}.`;
+      const what = listen ? "listen" : "answer that";
+      const text = `I can't ${what} right now: ${message || "unknown error"}.`;
       return {
         ...c,
         jarvis: { who: "jarvis", text, tone: "error" },
