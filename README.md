@@ -53,12 +53,12 @@ timeline
   section Jarvis 1 - Captain America, jarvis-v1.0
     Lives on the Pi : done : 26/26 issues closed
   section Not released yet
-    Ears : due 2027-01-31 : 7/24 issues closed
+    Ears : due 2027-01-31 : 15/25 issues closed
     Observatory : due 2027-02-28 : 0/6 issues closed
     Hands : due 2027-03-14 : 0/11 issues closed
     Mouth : due 2027-05-02 : 0/11 issues closed
     Eyes : no due date : 0/3 issues closed
-    Guardrails : no due date : 0/1 issues closed
+    Guardrails : no due date : 0/2 issues closed
 ```
 
 See the [milestones](https://github.com/faering/jarvis/milestones?state=all) and the [Jarvis releases](https://github.com/faering/jarvis/releases?q=jarvis-v&expanded=true).

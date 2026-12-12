@@ -14,7 +14,10 @@ MCP-first (`mcp__github__*`).
    read number, node_id, title, body, labels, assignees, state, updated_at, url, and the
    sub-issue parent if present.
 2. **Map each to a WorkItem:**
-   - `type` ← `type:*` label; `priority` ← `prio:*`; `status` ← `status:*`.
+   - `type` ← `type:*` label; `priority` ← `prio:*`.
+   - `status` ← the item's board **Status** field (`projects_list list_project_items`
+     with `field_names: ["Status"]`): Todo → `todo`, In Progress → `in-progress`,
+     Done → `done`. Not on the board → `done` if closed, else `todo`.
    - `title`, `summary`, `acceptanceCriteria`, `archDecisions`, `parent`, `localId` ← parse
      the body's `## Summary` / `## Acceptance criteria` / `## Architecture decisions touched`
      / `## Meta` sections (the schema's rendered template).
@@ -29,6 +32,6 @@ MCP-first (`mcp__github__*`).
 5. **Never commit the mirror** (it's git-ignored).
 
 ## Notes
-- The authoritative status is the `status:*` label; open/closed state and board field
-  values may also be captured for reference.
+- The authoritative status is the board's Status field (schema *Status: the board only*);
+  there are no status labels.
 - This is the read primitive that `wi-sync` builds on.

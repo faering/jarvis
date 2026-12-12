@@ -29,5 +29,6 @@ content). Shape + fields: `_shared/issue-schema.md`.
 
 ## Notes
 - New local items (`number: null`) are always pushes; new remote items are always pulls.
+- `status` is the board's Status field (no labels): fetched from and pushed to the board.
 - Orchestrates the `wi-fetch` + `wi-push` primitives - keep the merge logic here and the
   I/O in those.

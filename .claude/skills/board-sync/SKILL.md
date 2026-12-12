@@ -19,14 +19,16 @@ mirror. Field value mapping and the work-item shape live in `_shared/issue-schem
 ## Board fields
 | Field | Kind | Values | Source |
 |-------|------|--------|--------|
-| Status | built-in single-select | Todo / In Progress / Done | issue `status:*` (see mapping) |
+| Status | built-in single-select | Todo / In Progress / Done | the only status (no labels); see below |
 | Item Type | single-select | Epic / Feature / Story / Task / Bug | issue `type:*` |
 | Priority | single-select | P0 / P1 / P2 / P3 | issue `prio:*` |
 | Sprint | iteration (14d) | - | assigned during planning (`roadmap`) |
 | Start date / Target date | date | - | `roadmap` skill (start on `start-issue`, actual date on close) |
 
-Status label→field: `backlog`/`ready`→**Todo**, `in-progress`/`review`→**In Progress**,
-`done`→**Done** (the board keeps a coarse 3-state column; the 5-state truth is the label).
+Status is not derived from labels: new issues land in **Todo** (auto-add), `start-issue`
+sets **In Progress**, and the board's built-in workflows set **Done** on close and back on
+reopen. Only set it here from the mirror's `status` (`todo`/`in-progress`) for an open item
+that is off.
 
 ## Steps
 1. **Ensure fields exist.** List fields (`gh api graphql` `node(...).fields`). Create any
