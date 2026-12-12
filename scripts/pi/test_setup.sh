@@ -142,7 +142,7 @@ new_pi() { # new_pi <name>: sets R, S, REPO
   R="$d/root" S="$d/stub" REPO="$d/repo"
   mkdir -p "$R/etc" "$R/home/pi/.ssh" "$R/root" "$S/units" "$REPO/scripts/pi" "$REPO/scripts/deploy" "$REPO/deploy/pi" \
     "$REPO/scripts/lib" "$REPO/scripts/logs"
-  cp "$here/setup.sh" "$here/jarvis-netwatch" "$here/jarvis-shell.sh" "$REPO/scripts/pi/"
+  cp "$here/setup.sh" "$here/setup-stamp.sh" "$here/jarvis-netwatch" "$here/jarvis-shell.sh" "$REPO/scripts/pi/"
   cp "$src/scripts/lib/log.sh" "$REPO/scripts/lib/"
   cp "$src/scripts/lib/verify.sh" "$src/scripts/lib/refresh-trusted-root" "$REPO/scripts/lib/"
   cp "$src/scripts/logs/jarvis-logs" "$REPO/scripts/logs/"
@@ -349,6 +349,12 @@ check "netwatch timer enabled" test "$(cat "$S/units/jarvis-netwatch.timer")" ==
 check "avahi disabled" test "$(cat "$S/units/avahi-daemon.service")" == disabled
 check "bluetooth kept" test "$(cat "$S/units/bluetooth.service")" == enabled
 check "docker enabled" test "$(cat "$S/units/docker.service")" == enabled
+f=/usr/local/lib/jarvis/setup-version
+check "setup stamp written 644 (#179)" mode $f 644
+check "setup stamp: level" grep -qx "level=0" "$R$f"
+check "setup stamp: not a repo -> commit unknown" has $f "commit=unknown"
+check "setup stamp: hashes setup.sh" \
+  has $f "file $(sha256sum <"$REPO/scripts/pi/setup.sh" | cut -d' ' -f1) scripts/pi/setup.sh"
 
 echo "second run is a no-op"
 before="$(snapshot)"
@@ -358,6 +364,16 @@ check "second run: 0 changes" grep -q "applied 0 change(s)" <<<"$out"
 check "second run: files untouched" test "$before" == "$(snapshot)"
 run --check
 check "--check after setup: no drift" test "$rc" -eq 0
+
+echo "setup files changed after the last run: stamp drift (#179)"
+echo "# newer" >>"$REPO/scripts/pi/jarvis-shell.sh"
+run --check
+check "--check: stamp drift" grep -q "DRIFT: /usr/local/lib/jarvis/setup-version" <<<"$out"
+check "--check: names the changed file" grep -qx "\[setup\]     scripts/pi/jarvis-shell.sh" <<<"$out"
+run
+check "re-run updates the stamp" grep -q "wrote /usr/local/lib/jarvis/setup-version" <<<"$out"
+run --check
+check "--check after the re-run: no drift" test "$rc" -eq 0
 
 echo "journald drop-in from before #212 is replaced"
 echo "# old" >"$R/etc/systemd/journald.conf.d/10-jarvis.conf"
