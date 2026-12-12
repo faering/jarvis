@@ -1,14 +1,14 @@
 #!/usr/bin/python3
 """Read, prune and size the Jarvis log files (docs/logging.md). Python 3 stdlib only.
 
-  jarvis-logs [--since 1h] [--turn ID] [--level WARN] [--component agent] [-n N] [-f]
+  jarvis-logs [--since 1h] [--turn ID] [--level WARN] [--component agent] [-n N] [-f] [--local]
   jarvis-logs prune [--max-age-days 90] [--budget 20G] [--dry-run]
   jarvis-logs usage [--budget 20G] [--daily-cap 500M] [--days N]
 
 Reads every jarvis-<component>-YYYY-MM-DD.log in --dir (default $JARVIS_LOG_DIR, else
 /var/log/jarvis) and merges them into one timeline; continuation lines stay with their
-record. The Pi setup installs it as /usr/local/bin/jarvis-logs; an hourly systemd timer
-runs `jarvis-logs prune`.
+record. --local shows timestamps in the system time zone (the files stay UTC). The Pi setup
+installs it as /usr/local/bin/jarvis-logs; an hourly systemd timer runs `jarvis-logs prune`.
 """
 
 from __future__ import annotations
@@ -164,7 +164,19 @@ def fmt_ts(t: dt.datetime) -> str:
     return t.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
 
 
-def parse_since(value: str, now: dt.datetime) -> dt.datetime:
+def to_local(rec: Record, tz: dt.tzinfo | None = None) -> str:
+    """The record's text with its timestamp in tz (None: the system zone, DST-aware), with its
+    offset: '2026-09-28 19:45:27.333+02:00'. Other slots and continuation lines are untouched."""
+    if not rec.ts:
+        return rec.text
+    t = dt.datetime.fromisoformat(rec.ts).astimezone(tz)
+    first = "[" + t.isoformat(" ", "milliseconds") + rec.lines[0][len(rec.ts) + 1 :]
+    return "\n".join([first, *rec.lines[1:]])
+
+
+def parse_since(
+    value: str, now: dt.datetime, local: bool = False, tz: dt.tzinfo | None = None
+) -> dt.datetime:
     m = re.fullmatch(r"(\d+)([smhd])", value.strip())
     if m:
         unit = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}[m.group(2)]
@@ -174,7 +186,11 @@ def parse_since(value: str, now: dt.datetime) -> dt.datetime:
     except ValueError:
         msg = f"--since: '{value}' is not 30m, 1h, 2d or an ISO time"
         raise argparse.ArgumentTypeError(msg) from None
-    return t if t.tzinfo else t.replace(tzinfo=dt.UTC)
+    if t.tzinfo:
+        return t
+    if not local:
+        return t.replace(tzinfo=dt.UTC)
+    return t.replace(tzinfo=tz) if tz else t.astimezone()  # naive: local wall time
 
 
 @dataclass
@@ -382,9 +398,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--turn", type=turn_arg, help="one turn: its 8-char id or full 32-hex trace id")
     p.add_argument("--level", type=level_arg, help="minimum level (TRACE..FATAL)")
     p.add_argument("--component", action="append", help="only this component (repeatable)")
-    p.add_argument("--since", help="30m, 1h, 2d, or an ISO time (UTC unless it has an offset)")
+    p.add_argument(
+        "--since", help="30m, 1h, 2d, or an ISO time (UTC unless it has an offset or --local)"
+    )
     p.add_argument("-n", "--lines", type=int, help="only the last N records (default 10 with -f)")
     p.add_argument("-f", "--follow", action="store_true", help="keep printing new records")
+    p.add_argument(
+        "--local", action="store_true", help="show timestamps in the system time zone (not UTC)"
+    )
     sub = p.add_subparsers(dest="cmd")
     pr = sub.add_parser("prune", help="delete old files, then the oldest until under budget")
     pr.add_argument("--dir", type=Path, default=argparse.SUPPRESS)
@@ -399,7 +420,8 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv=None, now: dt.datetime | None = None, out=None) -> int:
+def main(argv=None, now: dt.datetime | None = None, out=None, tz: dt.tzinfo | None = None) -> int:
+    """tz: the zone for --local (None: the system zone); tests pass one."""
     out = out or sys.stdout
     args = build_parser().parse_args(argv)
     now = now or dt.datetime.now(dt.UTC)
@@ -411,7 +433,7 @@ def main(argv=None, now: dt.datetime | None = None, out=None) -> int:
         return 0
 
     try:
-        since = fmt_ts(parse_since(args.since, now)) if args.since else None
+        since = fmt_ts(parse_since(args.since, now, args.local, tz)) if args.since else None
     except argparse.ArgumentTypeError as e:
         build_parser().error(str(e))
     flt = Filter(args.turn, args.level, args.component, since)
@@ -419,13 +441,17 @@ def main(argv=None, now: dt.datetime | None = None, out=None) -> int:
         flt_backlog = Filter(args.turn, args.level, args.component, now.date().isoformat())
     else:
         flt_backlog = flt
+
+    def show(r: Record) -> str:
+        return to_local(r, tz) if args.local else r.text
+
     n = args.lines if args.lines is not None else (10 if args.follow else None)
     files = log_files(args.dir)
     records = merged(files, flt_backlog)
     if n is not None:
         records = deque(records, maxlen=n) if n > 0 else []
     for r in records:
-        print(r.text, file=out)
+        print(show(r), file=out)
     if not args.follow:
         return 0
     follower = Follower(args.dir, flt, start=files)
@@ -433,7 +459,7 @@ def main(argv=None, now: dt.datetime | None = None, out=None) -> int:
     while True:
         time.sleep(0.5)
         for r in follower.poll():
-            print(r.text, file=out)
+            print(show(r), file=out)
         out.flush()
 
 

@@ -143,9 +143,12 @@ jarvis-logs --since 1h                      # everything from the last hour
 jarvis-logs --turn 4bf92f35                 # one turn, across agent and app
 jarvis-logs --level WARN --component agent  # WARN and above from the agent
 jarvis-logs -f                              # last 10 records, then follow, like tail -f
+jarvis-logs --local --since 1h              # timestamps in local time: 19:45:27.333+02:00
 jarvis-logs usage                           # size per component per day and month, vs budget
 ```
 
-`--since` takes `30m`, `1h`, `2d` or an ISO time (UTC unless it has an offset); `--turn`
+`--since` takes `30m`, `1h`, `2d` or an ISO time (UTC unless it has an offset; local time
+with `--local`); `--local` shows each timestamp in the system time zone with its offset
+(DST-aware; the files stay UTC, it changes only the display); `--turn`
 takes the 8-char id or the full trace id; `-n N` keeps the last N records; `--dir` defaults
 to `$JARVIS_LOG_DIR`, else `/var/log/jarvis`.

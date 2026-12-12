@@ -13,7 +13,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import zoneinfo
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -306,6 +308,79 @@ class Follow(TmpDir):
             line("2026-09-27 10:00:01.000Z", "WARN", "agent", "a", "warn"),
         )
         self.assertEqual([r.message for r in fol.poll()], ["warn"])
+
+
+class Local(TmpDir):
+    """--local: display in a local zone across the CEST to CET change (2026-10-25 01:00Z)."""
+
+    CPH = zoneinfo.ZoneInfo("Europe/Copenhagen")
+
+    def setUp(self):
+        super().setUp()
+        self.write(
+            "jarvis-agent-2026-10-25.log",
+            line("2026-10-25 00:30:00.000Z", "INFO", "agent", "a", "summer"),
+            line("2026-10-25 01:30:00.250Z", "ERROR", "agent", "a", "winter", "4bf92f35", "k=v"),
+            "    at x.py:1 in f [2026-10-25 01:30:00.250Z]",
+        )
+        self.write("jarvis-app-2026-10-25.log", "[not a record")
+
+    def run_local(self, *argv, tz=CPH):
+        out = io.StringIO()
+        now = dt.datetime(2026, 10, 25, 2, 0, tzinfo=dt.UTC)
+        self.assertEqual(jl.main(["--dir", str(self.dir), *argv], now=now, out=out, tz=tz), 0)
+        return out.getvalue().splitlines()
+
+    def test_timestamps_across_dst_with_offset(self):
+        self.assertEqual(
+            self.run_local("--local"),
+            [
+                "[not a record",
+                "[2026-10-25 02:30:00.000+02:00] [INFO ] [agent] [a] [--------] summer",
+                "[2026-10-25 02:30:00.250+01:00] [ERROR] [agent] [a] [4bf92f35] winter  k=v",
+                "    at x.py:1 in f [2026-10-25 01:30:00.250Z]",
+            ],
+        )
+
+    def test_without_flag_stays_utc(self):
+        self.assertIn(
+            "[2026-10-25 00:30:00.000Z] [INFO ] [agent] [a] [--------] summer", self.run_local()
+        )
+
+    def test_since_naive_is_local_with_flag(self):
+        # 01:00 local is 23:00Z the day before; an ambiguous 02:00 is the first (CEST, 00:00Z).
+        self.assertEqual(len(self.run_local("--since", "2026-10-25T01:00", "--local")), 3)
+        self.assertEqual(len(self.run_local("--since", "2026-10-25T01:00")), 2)
+        self.assertEqual(len(self.run_local("--since", "2026-10-25T02:00", "--local")), 3)
+        self.assertEqual(len(self.run_local("--since", "2026-10-25T03:00", "--local")), 0)
+        self.assertEqual(len(self.run_local("--since", "2026-10-25T01:00Z", "--local")), 2)
+        self.assertEqual(len(self.run_local("--since", "1h", "--local")), 2)
+
+    def test_filters_still_apply(self):
+        self.assertEqual(
+            self.run_local("--local", "--level", "ERROR"),
+            [
+                "[2026-10-25 02:30:00.250+01:00] [ERROR] [agent] [a] [4bf92f35] winter  k=v",
+                "    at x.py:1 in f [2026-10-25 01:30:00.250Z]",
+            ],
+        )
+
+    def test_system_zone_by_default(self):
+        old = os.environ.get("TZ")
+        os.environ["TZ"] = "Europe/Copenhagen"
+        time.tzset()
+        try:
+            lines = self.run_local("--local", "--component", "agent", tz=None)
+            self.assertTrue(lines[0].startswith("[2026-10-25 02:30:00.000+02:00]"))
+            self.assertTrue(lines[1].startswith("[2026-10-25 02:30:00.250+01:00]"))
+            since = self.run_local("--local", "--since", "2026-10-25T03:00", tz=None)
+            self.assertEqual(since, [])
+        finally:
+            if old is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = old
+            time.tzset()
 
 
 class Prune(TmpDir):
