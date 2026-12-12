@@ -18,6 +18,9 @@ class ListenSettings(BaseModel):
     """A turn longer than this ends anyway (a noisy room that never goes quiet)."""
     vad_aggressiveness: int = Field(3, ge=0, le=3)
     """WebRTC VAD mode: 0 = least, 3 = most eager to call a frame non-speech."""
+    continue_window_s: float = Field(6.0, ge=0, le=60)
+    """A press this soon after a turn ended, while its reply is routed or spoken, continues
+    that turn (#294): the reply is dropped and the next utterance is joined to it. 0 = off."""
     mic_device: str | None = None
     """PortAudio input device (name substring or index); None = the system default."""
 

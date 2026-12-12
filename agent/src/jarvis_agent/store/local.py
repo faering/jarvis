@@ -6,7 +6,7 @@ Times are stored as fixed-width UTC ISO-8601 text, so string order is time order
 import json
 import sqlite3
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 
 from jarvis_agent.store.base import (
@@ -272,6 +272,10 @@ class LocalConversationMemory:
             return [_turn(r) for r in reversed(rows.fetchall())]
 
         return await self._db.run(work)
+
+    async def forget(self, ids: Collection[int]) -> None:
+        rows = [(turn_id,) for turn_id in ids]
+        await self._db.run(lambda conn: conn.executemany("DELETE FROM turns WHERE id = ?", rows))
 
     async def clear(self) -> None:
         await self._db.run(lambda conn: conn.execute("DELETE FROM turns"))

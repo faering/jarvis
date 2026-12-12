@@ -43,6 +43,7 @@ ENV_KEYS: dict[str, tuple[str, ...]] = {
     "JARVIS_LOG_LEVEL": ("logging", "level"),
     "JARVIS_TRACING": ("logging", "tracing"),
     "JARVIS_LISTEN_END_SILENCE_MS": ("listening", "end_silence_ms"),
+    "JARVIS_LISTEN_CONTINUE_WINDOW_S": ("listening", "continue_window_s"),
     "JARVIS_MIC_DEVICE": ("listening", "mic_device"),
 }
 ENV_PREFIXES = {"JARVIS_HW_": "hardware", "JARVIS_CAP_": "capabilities", "JARVIS_MODEL_": "models"}

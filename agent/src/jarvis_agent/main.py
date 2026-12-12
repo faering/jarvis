@@ -18,7 +18,6 @@ from jarvis_agent.loop import (
     StateChanged,
     Transcript,
     VoiceLoop,
-    Wake,
 )
 from jarvis_agent.runtime import Runtime, lifespan
 from jarvis_agent.version import BuildInfo, build_info
@@ -73,7 +72,7 @@ async def ws(websocket: WebSocket) -> None:
                 if text is None:
                     reply = protocol.error("bad_frame", "binary frames are not supported")
                 else:
-                    reply = _handle(text, loop)
+                    reply = _handle(text, runtime)
                 if reply is not None:
                     span.set(reply=reply.type)
             if reply is not None:
@@ -87,7 +86,7 @@ async def ws(websocket: WebSocket) -> None:
         await asyncio.gather(writer, return_exceptions=True)
 
 
-def _handle(raw: str, loop: VoiceLoop | None) -> protocol.Envelope | None:
+def _handle(raw: str, runtime: Runtime | None) -> protocol.Envelope | None:
     """Map one inbound frame to its reply (None: the answer comes as loop events). Bad input
     yields an error, never a disconnect."""
     try:
@@ -101,9 +100,9 @@ def _handle(raw: str, loop: VoiceLoop | None) -> protocol.Envelope | None:
         case "ping":
             return protocol.pong(request)
         case "say":
-            return _say(request, loop)
+            return _say(request, runtime.loop if runtime is not None else None)
         case "listen":
-            return _listen(request, loop)
+            return _listen(request, runtime)
         case _:
             return protocol.error("unknown_type", f"unknown type {request.type!r}", request.id)
 
@@ -129,20 +128,21 @@ def _say(request: protocol.Envelope, loop: VoiceLoop | None) -> protocol.Envelop
     return None
 
 
-def _listen(request: protocol.Envelope, loop: VoiceLoop | None) -> protocol.Envelope | None:
-    """Tap to talk (ADR 0014): start listening, like the wake word. The payload is empty;
-    unknown fields are ignored (additive). Voice activity detection ends the turn.
-
-    TODO(#287): call the loop's ``start_listening()`` once it lands; until then this feeds
-    the ``Wake`` source event directly (the loop logs the turn's source as ``wake_word``)."""
-    if loop is None:
+def _listen(request: protocol.Envelope, runtime: Runtime | None) -> protocol.Envelope | None:
+    """Tap to talk (ADR 0014): ``Runtime.start_listening()``, like the wake word. The payload
+    is empty; unknown fields are ignored (additive). Voice activity detection ends the turn;
+    a press soon after a cut-off continues it (#294). A press while listening is ignored."""
+    if runtime is None:
         log.warning("listen refused: no voice loop")
         return protocol.error("unavailable", "the voice loop is not running", request.id)
-    try:
-        loop.submit(Wake())
-    except LoopBusy:
+    if runtime.loop.busy:
         log.warning("listen refused: loop busy")
         return protocol.error("busy", "too many requests are waiting; try again", request.id)
+    if not runtime.start_listening():
+        if runtime.mic is None:
+            log.warning("listen refused: no mic")
+            return protocol.error("unavailable", "no microphone", request.id)
+        log.debug("listen ignored: already listening")
     return None
 
 

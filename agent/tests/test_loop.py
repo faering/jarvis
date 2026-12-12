@@ -5,14 +5,15 @@ Fakes are gated by events instead of sleeps; timeouts only guard against hangs.
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncIterator, Callable, Sequence
+import time
+from collections.abc import AsyncIterator, Callable, Collection, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
 import pytest
 
-from jarvis_agent.backends import LLM, TTS, BackendError, ChatMessage
+from jarvis_agent.backends import LLM, STT, TTS, BackendError, ChatMessage
 from jarvis_agent.backends.mock import MockSTT
 from jarvis_agent.loop import (
     Cancel,
@@ -28,7 +29,7 @@ from jarvis_agent.loop import (
     VoiceLoop,
     Wake,
 )
-from jarvis_agent.loop.voice import BUSY, DEFAULT_SYSTEM_PROMPT, SORRY, _fit
+from jarvis_agent.loop.voice import BUSY, CONTINUE_WINDOW_S, DEFAULT_SYSTEM_PROMPT, SORRY, _fit
 from jarvis_agent.routing import ComputeLayer, Provider, Reply, Router, Task
 from jarvis_agent.speech import SpeechQueue
 from jarvis_agent.store import ConversationMemory, State, StoreSettings, Turn, open_state
@@ -141,6 +142,9 @@ class BrokenReplyMemory:
     async def recent(self, limit: int = 20) -> list[Turn]:
         return await self.state.memory.recent(limit)
 
+    async def forget(self, ids: Collection[int]) -> None:
+        await self.state.memory.forget(ids)
+
     async def clear(self) -> None:
         await self.state.memory.clear()
 
@@ -221,12 +225,14 @@ async def running(
     heavy: LLM | None = None,
     *,
     sink: Sink | None = None,
-    stt: MockSTT | None = None,
+    stt: STT | None = None,
     max_turns: int = 16,
     max_offloads: int = 4,
     max_pending: int = 64,
     tts: TTS | None = None,
     memory: Callable[[State], ConversationMemory] | None = None,
+    clock: Callable[[], float] | None = None,
+    continue_window_s: float = CONTINUE_WINDOW_S,
 ) -> AsyncIterator[Harness]:
     state = await open_state(StoreSettings(db=":memory:"))
     router = Router(
@@ -247,7 +253,15 @@ async def running(
     speech = SpeechQueue(tts or TextTTS(), sink, max_turns=max_turns, max_pending=max_pending)
     speech.start()
     conversation = memory(state) if memory else state.memory
-    loop = VoiceLoop(router, speech, stt or MockSTT(), conversation, max_offloads=max_offloads)
+    loop = VoiceLoop(
+        router,
+        speech,
+        stt or MockSTT(),
+        conversation,
+        max_offloads=max_offloads,
+        continue_window_s=continue_window_s,
+        clock=clock or time.monotonic,
+    )
     events = Recorder()
     loop.subscribe(events)
     loop.start()
@@ -614,3 +628,173 @@ async def test_each_turn_has_one_trace_id_on_all_its_events(
     finished = [r.attributes for r in caplog.records if r.getMessage() == "turn finished"]
     assert [f["outcome"] for f in finished] == ["done", "done"]
     assert all(isinstance(f["duration_ms"], int) for f in finished)
+
+
+# ---- continuing a cut-off turn (#294) ----------------------------------------------------
+
+
+class ScriptSTT:
+    """Transcribes each audio clip to its text in ``texts``. A clip in ``gates`` blocks the
+    first time it is transcribed (STT still running), until the turn is cancelled."""
+
+    def __init__(self, texts: dict[bytes, str], gates: set[bytes] | None = None) -> None:
+        self.texts = texts
+        self.gates = set(gates or ())
+        self.calls: list[bytes] = []
+
+    async def transcribe(self, audio: bytes, *, audio_format: str = "wav") -> str:
+        self.calls.append(audio)
+        if audio in self.gates:
+            self.gates.discard(audio)
+            await asyncio.Event().wait()  # until cancelled by the barge-in
+        return self.texts[audio]
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+WEATHER = {b"p1": "what's the weather", b"p2": "in Paris tomorrow"}
+JOINED = "what's the weather in Paris tomorrow"
+
+
+@asynccontextmanager
+async def cut_off(
+    stt: ScriptSTT | None = None, *, speaking: bool = True
+) -> AsyncIterator[tuple[Harness, ScriptLLM, Clock]]:
+    """A voice turn ("what's the weather") ended early by the VAD: its reply is being
+    spoken (``speaking``), or its STT is still running."""
+    if speaking:
+        llm = ScriptLLM(["Where? ", "never"], ["Sunny in Paris."], gates={"never"})
+    else:
+        llm = ScriptLLM(["Sunny in Paris."])
+    sink = Sink(hold=True)
+    clock = Clock()
+    async with running(llm, sink=sink, stt=stt or ScriptSTT(WEATHER), clock=clock) as h:
+        h.loop.submit(Wake())
+        h.loop.submit(Utterance(audio=b"p1"))
+        if speaking:
+            await sink.until_played(b"Where?")
+        else:
+            await h.events.until(lambda: h.loop.state is ROUTING)
+        yield h, llm, clock
+
+
+async def _press_and_say(h: Harness, audio: bytes, replies: int = 1) -> None:
+    h.loop.submit(Wake())
+    h.loop.submit(Utterance(audio=audio))
+    await h.events.until(lambda: len(h.events.replies) >= replies)
+
+
+def _transcripts(h: Harness) -> list[str]:
+    return [e.text for e in h.events.events if isinstance(e, Transcript)]
+
+
+async def test_a_press_soon_after_a_cut_off_continues_the_turn(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="jarvis_agent.loop.voice")
+    async with cut_off() as (h, llm, clock):
+        clock.now += 5.9  # inside the 6 s window
+        await _press_and_say(h, b"p2")
+
+        assert llm.cancelled  # the reply to the cut-off part was dropped
+        assert _transcripts(h) == ["what's the weather", JOINED]  # the app shows the last
+        assert llm.prompts[1][-1] == {"role": "user", "content": JOINED}
+        assert h.events.replies == [ReplyText(text="Sunny in Paris.", done=True)]
+        assert await h.memory() == [("user", JOINED), ("assistant", "Sunny in Paris.")]
+    finished = [r.attributes for r in caplog.records if r.getMessage() == "turn finished"]
+    assert finished[0]["outcome"] == "continued"
+    started = [r.attributes for r in caplog.records if r.getMessage() == "turn started"]
+    assert started[1]["source"] == "continuation"
+    assert started[1]["continues"] == started[0]["trace_id"]
+
+
+async def test_a_press_at_the_window_edge_starts_a_new_turn() -> None:
+    async with cut_off() as (h, llm, clock):
+        clock.now += 6.0
+        await _press_and_say(h, b"p2")
+
+        assert _transcripts(h) == ["what's the weather", "in Paris tomorrow"]
+        assert llm.prompts[1][-1] == {"role": "user", "content": "in Paris tomorrow"}
+        # A new turn keeps the earlier one as context.
+        assert await h.memory() == [
+            ("user", "what's the weather"),
+            ("user", "in Paris tomorrow"),
+            ("assistant", "Sunny in Paris."),
+        ]
+
+
+async def test_a_turn_cut_during_stt_is_transcribed_again() -> None:
+    stt = ScriptSTT(WEATHER, gates={b"p1"})
+    async with cut_off(stt, speaking=False) as (h, llm, clock):
+        clock.now += 1
+        await _press_and_say(h, b"p2")
+
+        assert stt.calls.count(b"p1") == 2  # cut by the barge-in, then again for the join
+        assert _transcripts(h) == [JOINED]
+        assert llm.prompts[0][-1] == {"role": "user", "content": JOINED}
+        assert await h.memory() == [("user", JOINED), ("assistant", "Sunny in Paris.")]
+
+
+async def test_a_press_after_the_reply_was_heard_starts_a_new_turn() -> None:
+    llm = ScriptLLM(["It's sunny."], ["Paris too."])
+    async with running(llm, stt=ScriptSTT(WEATHER), clock=Clock()) as h:
+        h.loop.submit(Wake())
+        h.loop.submit(Utterance(audio=b"p1"))
+        await h.events.until_idle_after(1)
+        await _press_and_say(h, b"p2", replies=2)
+
+        assert llm.prompts[1][-1] == {"role": "user", "content": "in Paris tomorrow"}
+        assert len(await h.memory()) == 4  # both exchanges stay
+
+
+async def test_a_typed_say_is_never_taken_for_the_voice_turn() -> None:
+    # A typed say cuts the voice turn while its STT runs; a press then starts a new turn,
+    # never "<typed text> in Paris tomorrow" (#305).
+    stt = ScriptSTT(WEATHER, gates={b"p1"})
+    async with cut_off(stt, speaking=False) as (h, llm, clock):
+        h.loop.say("remind me at five")
+        await h.events.until(lambda: len(h.events.replies) == 1)
+        await _press_and_say(h, b"p2", replies=2)
+
+        assert _transcripts(h) == ["remind me at five", "in Paris tomorrow"]
+
+
+async def test_a_second_press_while_listening_keeps_the_continuation() -> None:
+    async with cut_off() as (h, llm, clock):
+        clock.now += 1
+        h.loop.submit(Wake())
+        await h.events.until(lambda: h.loop.state is LISTENING)
+        clock.now += 10  # the window counts to the first press, not to the utterance
+        await _press_and_say(h, b"p2")
+
+        assert llm.prompts[1][-1] == {"role": "user", "content": JOINED}
+
+
+async def test_a_continuation_with_nothing_said_goes_idle() -> None:
+    async with cut_off() as (h, llm, clock):
+        h.loop.submit(Wake())
+        h.loop.submit(Cancel())
+        await h.events.until(lambda: h.loop.state is IDLE)
+        await _press_and_say(h, b"p2")  # the cut-off turn is gone: a new turn
+
+        assert llm.prompts[1][-1] == {"role": "user", "content": "in Paris tomorrow"}
+
+
+async def test_continuation_can_be_turned_off() -> None:
+    llm = ScriptLLM(["Where? ", "never"], ["ok"], gates={"never"})
+    sink = Sink(hold=True)
+    async with running(
+        llm, sink=sink, stt=ScriptSTT(WEATHER), clock=Clock(), continue_window_s=0
+    ) as h:
+        h.loop.submit(Wake())
+        h.loop.submit(Utterance(audio=b"p1"))
+        await sink.until_played(b"Where?")
+        await _press_and_say(h, b"p2")
+
+        assert llm.prompts[1][-1] == {"role": "user", "content": "in Paris tomorrow"}

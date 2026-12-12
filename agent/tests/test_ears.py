@@ -33,7 +33,7 @@ from jarvis_agent.ears import (
 from jarvis_agent.ears import source as ears_source
 from jarvis_agent.ears.device import SAMPLE_RATE, read_pcm
 from jarvis_agent.ears.vad import FRAME_MS, TAIL_MS
-from jarvis_agent.loop import Cancel, LoopState, StateChanged, Transcript, Utterance, Wake
+from jarvis_agent.loop import Cancel, Transcript, Utterance, Wake
 from jarvis_agent.runtime import start_runtime
 
 FRAME_BYTES = SAMPLE_RATE * FRAME_MS // 1000 * 2
@@ -182,7 +182,7 @@ async def test_start_listening_reports_wake_then_the_utterance(wavs: dict[str, P
     source = MicSource(WavMic(wavs["speech"]), clock=lambda: next(clock))
     assert source.start_listening()
     assert source.listening
-    assert not source.start_listening()  # a press while listening is ignored (#294 decides)
+    assert not source.start_listening()  # a press while listening is ignored (#294)
     wake, utterance = await _events(source, 2)
     assert wake == Wake()
     assert isinstance(utterance, Utterance)
@@ -192,7 +192,7 @@ async def test_start_listening_reports_wake_then_the_utterance(wavs: dict[str, P
     assert not source.listening
     turn = source.last_turn
     assert turn is not None
-    assert (turn.ended_at, turn.reason, turn.transcript) == (12.5, EndReason.SILENCE, None)
+    assert (turn.ended_at, turn.reason) == (12.5, EndReason.SILENCE)
     await source.aclose()
 
 
@@ -245,24 +245,6 @@ async def test_a_stalled_mic_cancels(monkeypatch: pytest.MonkeyPatch) -> None:
     source = MicSource(SilentMic())
     source.start_listening()
     assert await _events(source, 2) == [Wake(), Cancel()]
-    await source.aclose()
-
-
-async def test_the_transcript_of_the_turn_is_kept(wavs: dict[str, Path]) -> None:
-    source = MicSource(WavMic(wavs["speech"]))
-    source.on_loop_event(Transcript("before any turn"))  # nothing heard yet: ignored
-    source.start_listening()
-    await _events(source, 2)
-    source.on_loop_event(StateChanged(LoopState.ROUTING))
-    source.on_loop_event(Transcript("what's on today"))
-    source.on_loop_event(Transcript("a typed say later"))  # only the first one after it
-    assert source.last_turn is not None and source.last_turn.transcript == "what's on today"
-
-    source.start_listening()
-    await _events(source, 2)
-    source.on_loop_event(StateChanged(LoopState.IDLE))  # STT heard nothing
-    source.on_loop_event(Transcript("a typed say later"))
-    assert source.last_turn.transcript is None
     await source.aclose()
 
 
@@ -340,6 +322,9 @@ def test_listening_config_from_env_and_its_limits() -> None:
     assert (config.listening.end_silence_ms, config.listening.mic_device) == (600, "USB")
     with pytest.raises(ConfigError, match="end_silence_ms"):
         load_config({"JARVIS_LISTEN_END_SILENCE_MS": "50"})
+    assert load_config({}).listening.continue_window_s == 6.0
+    config = load_config({"JARVIS_LISTEN_CONTINUE_WINDOW_S": "0"})  # 0 = never continue
+    assert config.listening.continue_window_s == 0
 
 
 @pytest.fixture
@@ -360,7 +345,6 @@ async def test_runtime_listens_through_the_voice_loop(
         async with asyncio.timeout(5):
             await heard.wait()
         assert runtime.mic is not None and runtime.mic.last_turn is not None
-        assert runtime.mic.last_turn.transcript == "mock transcript"  # MockSTT
     finally:
         await runtime.aclose()
 

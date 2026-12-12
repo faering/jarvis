@@ -7,6 +7,7 @@ naive ones are rejected.
 To change a record, read it, ``dataclasses.replace`` the fields and pass it to ``update``.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -152,6 +153,10 @@ class ConversationMemory(Protocol):
 
     async def recent(self, limit: int = 20) -> list[Turn]:
         """The last ``limit`` turns, oldest first (ready to feed to an LLM)."""
+        ...
+
+    async def forget(self, ids: Collection[int]) -> None:
+        """Drop these turns (unknown ids are ignored): a continued turn replaces them."""
         ...
 
     async def clear(self) -> None: ...

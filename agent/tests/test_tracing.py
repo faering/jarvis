@@ -9,13 +9,13 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from test_loop import ScriptLLM, running
+from test_loop import JOINED, WEATHER, ScriptLLM, ScriptSTT, cut_off, running
 
 from jarvis_agent import tracing
 from jarvis_agent.config import load_config
 from jarvis_agent.logs import LineFormatter, traced
 from jarvis_agent.logs.format import ATTRIBUTES
-from jarvis_agent.loop import Utterance
+from jarvis_agent.loop import Utterance, Wake
 from jarvis_agent.main import app
 
 
@@ -194,6 +194,27 @@ async def test_a_barged_in_turn_ends_its_spans_as_cancelled(spans: Spans) -> Non
     cancelled = [s for s in spans.named("llm") if s["trace_id"] == first["trace_id"]]
     assert cancelled[0]["status"] == "cancelled"
     assert second["trace_id"] != first["trace_id"]
+
+
+@pytest.mark.anyio
+async def test_a_continued_turn_has_a_join_span_over_its_stt(spans: Spans) -> None:
+    stt = ScriptSTT(WEATHER, gates={b"p1"})
+    async with cut_off(stt, speaking=False) as (h, _, clock):
+        clock.now += 1
+        h.loop.submit(Wake())
+        h.loop.submit(Utterance(audio=b"p2"))
+        await h.events.until(lambda: len(h.events.replies) == 1)
+        h.sink.hold = False
+        await h.sink.stop()  # let the reply play out, so the turn ends
+        await h.events.until_idle_after(1)
+    cut, continued = spans.named("turn")[:2]
+    assert (cut["outcome"], continued["source"]) == ("continued", "continuation")
+    assert continued["continues"] == cut["trace_id"]
+    join = spans.one("join")
+    assert join["parent_id"] == continued["span_id"] and join["retranscribed"] is True
+    assert join["chars"] == len(JOINED)
+    stts = [s for s in spans.named("stt") if s["trace_id"] == continued["trace_id"]]
+    assert len(stts) == 2 and all(s["parent_id"] == join["span_id"] for s in stts)
 
 
 def test_each_websocket_request_is_a_traced_span(spans: Spans) -> None:
