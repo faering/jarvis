@@ -72,6 +72,9 @@ jobs:
   commits:
     name: commit messages
     if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read # the live PR title and body for the attribution check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -89,10 +92,14 @@ jobs:
       - name: no AI attribution (commits, PR title and body; AGENTS.md Standards)
         env:
           RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
-          PR_TEXT: ${{ github.event.pull_request.title }} ${{ github.event.pull_request.body }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        # The PR text is read live, not from the event, so re-running the job after editing
+        # the description checks the new text.
         run: |
           pattern='co-authored-by:.*(claude|anthropic)|generated with \[?claude|claude\.com/claude-code|claude\.ai/code/session'
-          if { git log --format=%B "$RANGE"; printf '%s\n' "$PR_TEXT"; } | grep -iE "$pattern"; then
+          pr_text="$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json title,body --jq '.title + "\n" + .body')"
+          if { git log --format=%B "$RANGE"; printf '%s\n' "$pr_text"; } | grep -iE "$pattern"; then
             echo "::error::AI attribution found (see the lines above); remove it."
             exit 1
           fi
