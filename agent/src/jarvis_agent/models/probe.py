@@ -164,6 +164,23 @@ async def pull(client: httpx.AsyncClient, source: str, on_progress: Callable[[st
         raise ProbeError(f"can't reach ollama at {client.base_url}: {exc!r}") from exc
 
 
+async def speaches_download(client: httpx.AsyncClient, source: str) -> bool:
+    """speaches: download ``source`` into its model cache (``POST /v1/models/{id}``).
+
+    ``client`` is rooted at speaches' ``/v1/``. Returns True if it downloaded the model,
+    False if speaches already had it. speaches reports no progress, so this just waits.
+    """
+    try:
+        response = await client.post(f"models/{source}", timeout=None)
+    except httpx.TransportError as exc:
+        raise ProbeError(f"can't reach speaches at {client.base_url}: {exc!r}") from exc
+    if response.status_code in (200, 201):
+        return response.status_code == 200
+    raise ProbeError(
+        f"speaches couldn't download {source!r} ({response.status_code}: {response.text})"
+    )
+
+
 def cpu_temp(path: str = "/sys/class/thermal/thermal_zone0/temp") -> float | None:
     """The CPU temperature in °C (Linux, incl. the Pi), or None where it can't be read."""
     try:

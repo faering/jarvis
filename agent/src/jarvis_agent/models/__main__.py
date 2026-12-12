@@ -1,7 +1,7 @@
 """The model playground: ``python -m jarvis_agent.models <list|pull|chat|bench> ...``.
 
     list                 the catalogue, and which model fills each role on this device
-    pull <id>            download a model into its runtime (Ollama)
+    pull <id>            download a model into its runtime (Ollama or speaches)
     chat <id>            talk to one model, with time to first token and tokens/s per reply
     bench <id> [<id>..]  run the Jarvis prompt set on each model and compare them
 
@@ -37,10 +37,12 @@ from jarvis_agent.models.probe import (
     loaded_size,
     ollama_root,
     pull,
+    speaches_download,
     unload,
 )
 
 CHAT_ROLES = {"llm", "heavy_llm", "vlm"}
+PULLABLE = ("ollama", "speaches")  # the runtimes `pull` can download into
 THINK_HELP = "let thinking models think first (off by default: the hot path can't wait)"
 TIMEOUT = httpx.Timeout(300.0, connect=5.0)  # a cold model on a Pi CPU loads slowly
 
@@ -155,28 +157,41 @@ async def cmd_pull(args, config, factory: ClientFactory, out: TextIO) -> int:
     if not args.model:
         raise UsageError("pull needs a model, or --assigned for every model this device uses")
     entry = entry_for(args.model)
-    if entry.runtime != "ollama":
+    if entry.runtime not in PULLABLE:
         raise UsageError(
-            f"pull only knows Ollama; {args.model!r} runs on {entry.runtime!r}, "
-            "which fetches its own models (e.g. speaches PRELOAD_MODELS)"
+            f"pull only knows {' and '.join(PULLABLE)}; {args.model!r} runs on "
+            f"{entry.runtime!r}, which fetches its own models"
         )
     base_url = base_url_for(config, entry, args.base_url)
-    async with factory(client_url(entry, base_url)) as client:
-        await pull(client, entry.source, lambda line: print(f"  {line}", file=out, flush=True))
+    await pull_one(entry.runtime, base_url, entry.source, factory, out)
     print(f"{args.model} ({entry.source}) is ready.", file=out)
     return 0
 
 
+async def pull_one(
+    runtime: str, base_url: str, source: str, factory: ClientFactory, out: TextIO
+) -> None:
+    """Download ``source`` into ``runtime`` (one of PULLABLE), whose ``/v1`` is ``base_url``."""
+    if runtime == "ollama":
+        async with factory(ollama_root(base_url)) as client:
+            await pull(client, source, lambda line: print(f"  {line}", file=out, flush=True))
+        return
+    async with factory(base_url.rstrip("/") + "/") as client:
+        downloaded = await speaches_download(client, source)
+    print(f"  {'downloaded' if downloaded else 'already there'}", file=out, flush=True)
+
+
 async def pull_assigned(config: JarvisConfig | None, factory: ClientFactory, out: TextIO) -> int:
-    """Pull every Ollama model this device uses (what the deploy runs after starting)."""
+    """Pull every Ollama and speaches model this device uses (the deploy runs this with the
+    new image before it replaces the running agent)."""
     if config is None:
         raise UsageError("the config is invalid; `models list` shows why")
     backends = config.backend_settings()
     catalogue = load_catalogue()
-    wanted: dict[tuple[str, str], str] = {}  # (ollama url, model) -> role
+    wanted: dict[tuple[str, str, str], str] = {}  # (runtime, /v1 url, model) -> role
     for role, model_id in config.models.items():
         entry = catalogue.model[model_id]
-        if entry.runtime != "ollama":
+        if entry.runtime not in PULLABLE:
             print(f"  {role}: {model_id} runs on {entry.runtime}, skipped", file=out)
             continue
         settings = getattr(backends, role, None)
@@ -184,15 +199,14 @@ async def pull_assigned(config: JarvisConfig | None, factory: ClientFactory, out
             continue  # overridden to mock/none here
         base_url = settings.base_url if settings else base_url_for(config, entry, None)
         source = settings.model if settings else entry.source
-        wanted.setdefault((ollama_root(base_url), source), role)
+        wanted.setdefault((entry.runtime, base_url.rstrip("/"), source), role)
     if not wanted:
-        print("No Ollama models assigned on this device.", file=out)
+        print("No Ollama or speaches models assigned on this device.", file=out)
         return 0
-    for (url, source), role in wanted.items():
-        print(f"{role}: pulling {source} from {url}", file=out, flush=True)
-        async with factory(url) as client:
-            await pull(client, source, lambda line: print(f"  {line}", file=out, flush=True))
-    print(f"Ready: {', '.join(source for _, source in wanted)}", file=out)
+    for (runtime, url, source), role in wanted.items():
+        print(f"{role}: pulling {source} into {runtime} at {url}", file=out, flush=True)
+        await pull_one(runtime, url, source, factory, out)
+    print(f"Ready: {', '.join(source for _, _, source in wanted)}", file=out)
     return 0
 
 
@@ -372,14 +386,19 @@ def parser() -> argparse.ArgumentParser:
     )
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("list", help="the catalogue and this device's models")
-    for name, help_ in (("pull", "download a model (Ollama)"), ("chat", "talk to one model")):
+    for name, help_ in (
+        ("pull", "download a model (Ollama, speaches)"),
+        ("chat", "talk to one model"),
+    ):
         cmd = sub.add_parser(name, help=help_)
         cmd.add_argument(
             "model", nargs="?" if name == "pull" else None, help="catalogue id or ollama:<name>"
         )
         if name == "pull":
             cmd.add_argument(
-                "--assigned", action="store_true", help="every Ollama model this device uses"
+                "--assigned",
+                action="store_true",
+                help="every Ollama and speaches model this device uses",
             )
         cmd.add_argument("--base-url", help="the runtime's URL, instead of this device's config")
         if name == "chat":

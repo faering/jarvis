@@ -27,7 +27,15 @@ runtime = "speaches"
 source = "Systran/faster-whisper-base.en"
 size = "74M parameters, English only"
 licence = "MIT"
-notes = "Dev default speech-to-text."
+notes = "Speech-to-text on dev and on the Pi's CPU (int8). The size that fits a Pi 5 voice turn: docs/models.md."
+
+[model."faster-whisper-tiny-en"]
+roles = ["stt"]
+runtime = "speaches"
+source = "Systran/faster-whisper-tiny.en"
+size = "39M parameters, English only"
+licence = "MIT"
+notes = "Fallback if base.en is too slow on the Pi: faster, but more mistakes on short commands."
 
 [model."piper-lessac-medium"]
 roles = ["tts"]

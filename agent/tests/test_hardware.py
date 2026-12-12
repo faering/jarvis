@@ -39,6 +39,23 @@ def test_auto_detects_every_device_on_a_pi(pi: Path) -> None:
     assert status["speaker"].reason == "detected: /proc/asound/card2/pcm0p"
 
 
+def test_in_a_container_the_mic_is_found_in_dev_snd(tmp_path: Path) -> None:
+    """Docker masks /proc/asound; the compose file passes /dev/snd (the USB mic is card 2)."""
+    touch(tmp_path, "dev/snd/controlC2")
+    touch(tmp_path, "dev/snd/pcmC2D0c")
+    touch(tmp_path, "dev/snd/pcmC0D0p")  # HDMI
+    status = detect({"mic": "auto", "speaker": "auto"}, default_probes(tmp_path))
+    assert status["mic"].reason == "detected: /dev/snd/pcmC2D0c"
+    assert status["speaker"].reason == "detected: /dev/snd/pcmC0D0p"
+
+
+def test_dev_snd_without_capture_is_no_mic(tmp_path: Path) -> None:
+    touch(tmp_path, "dev/snd/controlC0")
+    touch(tmp_path, "dev/snd/pcmC0D0p")
+    status = detect({"mic": "auto"}, default_probes(tmp_path))
+    assert status["mic"].present is False
+
+
 def test_hailo_without_driver_found_on_pci(tmp_path: Path) -> None:
     touch(tmp_path, "sys/bus/pci/devices/0000:01:00.0/vendor", "0x1e60\n")
     touch(tmp_path, "sys/bus/pci/devices/0000:00:00.0/vendor", "0x14e4\n")

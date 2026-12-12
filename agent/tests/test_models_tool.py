@@ -128,9 +128,74 @@ def test_pull_reports_progress() -> None:
     assert "is ready" in out
 
 
-def test_pull_only_knows_ollama() -> None:
-    rc, _, err = run(["pull", "piper-lessac-medium"])
-    assert rc == 2 and "pull only knows Ollama" in err
+def test_pull_only_knows_ollama_and_speaches(monkeypatch: pytest.MonkeyPatch) -> None:
+    from jarvis_agent.models import ModelEntry
+    from jarvis_agent.models import __main__ as tool
+
+    npu = ModelEntry(roles=("llm",), runtime="hailo", source="qwen.hef")
+    monkeypatch.setattr(tool, "entry_for", lambda _: npu)
+    rc, _, err = run(["pull", "qwen-npu"])
+    assert rc == 2 and "pull only knows ollama and speaches" in err
+
+
+SPEACHES_ENV = {"JARVIS_RUNTIME_SPEACHES_URL": "http://speaches:8000/v1"}
+
+
+def speaches(have: set[str] | None = None, requests: list | None = None) -> httpx.MockTransport:
+    """A fake speaches: POST /v1/models/{id} answers 200 (downloaded) or 201 (already there)."""
+    have = set() if have is None else have
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if requests is not None:
+            requests.append((request.method, str(request.url)))
+        model = request.url.path.removeprefix("/v1/models/")
+        if request.method != "POST" or model == request.url.path:
+            return httpx.Response(404)
+        if model.startswith("missing/"):
+            return httpx.Response(404, text=f"Model '{model}' not found")
+        if model in have:
+            return httpx.Response(201, text=f"Model '{model}' already exists")
+        have.add(model)
+        return httpx.Response(200, text=f"Model '{model}' downloaded")
+
+    return httpx.MockTransport(handler)
+
+
+def test_pull_downloads_a_speaches_model() -> None:
+    requests: list = []
+    rc, out, _ = run(
+        ["pull", "faster-whisper-base-en"],
+        env=SPEACHES_ENV,
+        transport=speaches(requests=requests),
+    )
+    assert rc == 0
+    assert requests == [("POST", "http://speaches:8000/v1/models/Systran/faster-whisper-base.en")]
+    assert "downloaded" in out and "is ready" in out
+
+
+def test_pull_of_a_speaches_model_it_already_has() -> None:
+    have = {"Systran/faster-whisper-base.en"}
+    rc, out, _ = run(
+        ["pull", "faster-whisper-base-en"], env=SPEACHES_ENV, transport=speaches(have=have)
+    )
+    assert rc == 0 and "already there" in out
+
+
+def test_a_failed_speaches_download_fails_the_pull() -> None:
+    env = {**SPEACHES_ENV, "JARVIS_MODEL_STT": "faster-whisper-base-en"}
+    env["JARVIS_STT_MODEL"] = "missing/whisper"
+    rc, _, err = run(["pull", "--assigned"], env=env, transport=speaches())
+    assert rc == 2 and "speaches couldn't download 'missing/whisper' (404" in err
+
+
+def test_an_unreachable_speaches_fails_the_pull() -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    rc, _, err = run(
+        ["pull", "faster-whisper-base-en"], env=SPEACHES_ENV, transport=httpx.MockTransport(down)
+    )
+    assert rc == 2 and "can't reach speaches" in err
 
 
 def test_a_runtime_without_address_needs_base_url() -> None:
@@ -232,21 +297,47 @@ def test_cpu_temp_reads_millidegrees(tmp_path) -> None:
     assert cpu_temp(str(tmp_path / "missing")) is None
 
 
+def both(ollama_requests: list, speaches_requests: list) -> httpx.MockTransport:
+    """Fake ollama and speaches, told apart by host."""
+    fakes = {
+        "ollama": ollama(pulled=set(), requests=ollama_requests),
+        "speaches": speaches(requests=speaches_requests),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return fakes[request.url.host].handle_request(request)
+
+    return httpx.MockTransport(handler)
+
+
 def test_pull_assigned_pulls_what_this_device_uses() -> None:
-    requests: list = []
+    on_ollama: list = []
+    on_speaches: list = []
     env = {
         **OLLAMA_ENV,
+        **SPEACHES_ENV,
         "JARVIS_MODEL_LLM": "qwen2.5-1.5b",
-        "JARVIS_MODEL_TTS": "piper-lessac-medium",
-        "JARVIS_RUNTIME_SPEACHES_URL": "http://speaches:8000/v1",
+        "JARVIS_MODEL_STT": "faster-whisper-base-en",
     }
-    rc, out, _ = run(
-        ["pull", "--assigned"], env=env, transport=ollama(pulled=set(), requests=requests)
-    )
+    rc, out, _ = run(["pull", "--assigned"], env=env, transport=both(on_ollama, on_speaches))
     assert rc == 0
-    assert [body["model"] for path, body in requests if path == "/api/pull"] == ["qwen2.5:1.5b"]
-    assert "tts: piper-lessac-medium runs on speaches, skipped" in out
-    assert "Ready: qwen2.5:1.5b" in out
+    assert [body["model"] for path, body in on_ollama if path == "/api/pull"] == ["qwen2.5:1.5b"]
+    assert on_speaches == [
+        ("POST", "http://speaches:8000/v1/models/Systran/faster-whisper-base.en")
+    ]
+    assert "Ready: qwen2.5:1.5b, Systran/faster-whisper-base.en" in out
+
+
+def test_the_home_profile_pulls_the_llm_and_the_stt_model() -> None:
+    on_ollama: list = []
+    on_speaches: list = []
+    env = {"JARVIS_PROFILE": "home"}
+    rc, out, _ = run(["pull", "--assigned"], env=env, transport=both(on_ollama, on_speaches))
+    assert rc == 0, out
+    assert [body["model"] for path, body in on_ollama if path == "/api/pull"] == ["qwen2.5:1.5b"]
+    assert [url for _, url in on_speaches] == [
+        "http://speaches:8000/v1/models/Systran/faster-whisper-base.en"
+    ]
 
 
 def test_pull_assigned_follows_an_explicit_model_override() -> None:
@@ -258,7 +349,7 @@ def test_pull_assigned_follows_an_explicit_model_override() -> None:
 
 def test_pull_assigned_with_nothing_assigned_is_fine() -> None:
     rc, out, _ = run(["pull", "--assigned"], env={})
-    assert rc == 0 and "No Ollama models assigned" in out
+    assert rc == 0 and "No Ollama or speaches models assigned" in out
 
 
 def test_pull_needs_a_model_or_assigned() -> None:
@@ -271,3 +362,14 @@ def test_the_home_profile_uses_qwen_on_the_ollama_service() -> None:
 
     llm = load_config({"JARVIS_PROFILE": "home"}).backend_settings().llm
     assert (llm.model, llm.base_url) == ("qwen2.5:1.5b", "http://ollama:11434/v1")
+
+
+def test_the_home_profile_uses_whisper_on_the_speaches_service() -> None:
+    from jarvis_agent.config import load_config
+
+    stt = load_config({"JARVIS_PROFILE": "home"}).backend_settings().stt
+    assert (stt.backend, stt.model, stt.base_url) == (
+        "openai",
+        "Systran/faster-whisper-base.en",
+        "http://speaches:8000/v1",
+    )

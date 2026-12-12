@@ -57,6 +57,20 @@ def test_dev_stack_defaults_are_catalogue_models() -> None:
         assert role in catalogue.model[model_id].roles, f"{var}={model_id}"
 
 
+def test_the_pi_stack_runs_every_runtime_the_home_profile_uses() -> None:
+    """Each home model's runtime is a service in deploy/pi/docker-compose.yml, at its URL."""
+    compose = (REPO / "deploy/pi/docker-compose.yml").read_text()
+    services = set(re.findall(r"^  ([a-z][\w-]*):$", compose, re.M))
+    config = load_config({"JARVIS_PROFILE": "home"})
+    catalogue = load_catalogue()
+    assert config.models, "the home profile assigns no models"
+    for role, model_id in config.models.items():
+        runtime = catalogue.model[model_id].runtime
+        assert runtime in services, f"{role}: {runtime} is not in the Pi compose file"
+        url = config.runtimes[runtime].base_url
+        assert url.startswith(f"http://{runtime}:"), f"{role}: {url}"
+
+
 def test_voice_is_only_for_tts_models() -> None:
     with pytest.raises(ValueError, match="voice is only for tts"):
         Catalogue.model_validate(
