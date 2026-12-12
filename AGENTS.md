@@ -177,7 +177,7 @@ Unset `VITE_APP_VERSION` → `vite.config.ts` runs `scripts/version.sh app` itse
   Full Agile hierarchy: Epic → Feature → Story → Task, plus Bug.
 - Type/priority/status are modeled with labels (native Issue Types are org-only); a GitHub
   **Project (v2)** board mirrors them as fields; hierarchy uses a `parent` field. The
-  `board-status` workflow owns the board's Status ([docs/board-status.md](docs/board-status.md)).
+  board's Status is the source of truth; `status:*` labels mirror it ([docs/board-status.md](docs/board-status.md)).
 - Canonical shape & sync semantics: [`.claude/skills/_shared/issue-schema.md`](.claude/skills/_shared/issue-schema.md).
 - Skills: `new-issue`, `plan-issue`, `open-pr` (authoring); `wi-fetch`, `wi-push`,
   `wi-sync` (mirror sync with 3-way-merge conflict resolution); `docs-lookup` (current

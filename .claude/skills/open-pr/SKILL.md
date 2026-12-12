@@ -19,8 +19,8 @@ lines** (see [[feedback-no-attribution]] and [[feedback-always-pr]]).
    related-but-not-closed.
 3. `create_pull_request` (base `main`, head = current branch). **No `Co-Authored-By` or
    Claude attribution anywhere.**
-4. Don't touch the board card: the `board-status` workflow moves the issue to `status:review`
-   when the PR opens and to Done when the merge closes it.
+4. Leave the board card In Progress: the `board-status` sync labels the issue
+   `status:review` while the PR is open, and the merge closes it (card to Done).
 
 ## Notes
 - Merges are **rebase-only**; `main` requires a PR (the "main protection" ruleset). Never

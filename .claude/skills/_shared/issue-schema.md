@@ -42,10 +42,10 @@ Bug (attaches under any of the above via `parent`, or stands alone)
 | Priority  | `prio:P0` `prio:P1` `prio:P2` `prio:P3` |
 | Status    | `status:backlog` `status:ready` `status:in-progress` `status:review` `status:done` |
 
-`status:*` labels are the source of truth for open issues; a closed issue is always
-`status:done`. The `board-status` workflow keeps the Project's **Status** field in step
-(`backlog`/`ready` → Todo, `in-progress` → In Progress, `review` → In Review or In
-Progress, closed → Done); see [docs/board-status.md](../../../docs/board-status.md).
+The Project's **Status** field is the source of truth; `status:*` labels mirror it (Todo →
+`backlog` or `ready`, In Progress → `in-progress` or `review` while a PR is open, Done →
+`done`; a closed issue is always `done`). The `board-status` workflow syncs them every
+30 minutes; see [docs/board-status.md](../../../docs/board-status.md).
 
 ## Issue fields
 

@@ -19,16 +19,16 @@ mirror. Field value mapping and the work-item shape live in `_shared/issue-schem
 ## Board fields
 | Field | Kind | Values | Source |
 |-------|------|--------|--------|
-| Status | built-in single-select | Todo / In Progress / (In Review) / Done | owned by `board-status` (see below) |
+| Status | built-in single-select | Todo / In Progress / Done | **source of truth**; `status:*` labels follow it |
 | Item Type | single-select | Epic / Feature / Story / Task / Bug | issue `type:*` |
 | Priority | single-select | P0 / P1 / P2 / P3 | issue `prio:*` |
 | Sprint | iteration (14d) | - | assigned during planning (`roadmap`) |
 | Start date / Target date | date | - | `roadmap` skill (start on `start-issue`, actual date on close) |
 
-Status is owned by the `board-status` workflow ([docs/board-status.md](../../../docs/board-status.md)):
-label→field `backlog`/`ready`→**Todo**, `in-progress`→**In Progress**, `review`→**In Review**
-(In Progress while the board has no such column), closed→**Done**. Don't set Status here;
-run `python3 scripts/board/board_status.py reconcile` to fix drift.
+The board's Status is the source of truth; the `board-status` workflow mirrors it onto the
+labels every 30 minutes ([docs/board-status.md](../../../docs/board-status.md)): **Todo**→`backlog` (or `ready`), **In Progress**→`in-progress`
+(or `review` while a PR is open), **Done**→`done`. Don't derive Status from labels here; run
+`python3 scripts/board/board_status.py reconcile` to bring the labels in line now.
 
 ## Steps
 1. **Ensure fields exist.** List fields (`gh api graphql` `node(...).fields`). Create any
@@ -46,7 +46,7 @@ run `python3 scripts/board/board_status.py reconcile` to fix drift.
    (`project` block). The mirror is git-ignored - never commit it.
 
 ## Notes
-- Don't set **Done** by hand to "mark done": closing the issue (via its PR) is what makes it
-  done, and `board-status` resets `status:done` on an open issue.
+- Prefer closing the issue (via its PR) over dragging a card to **Done**: the built-in
+  "Item closed" workflow moves it, and `board-status` catches any it misses.
 - After syncing fields, run `roadmap sync`: closed items get their actual close date and
   epics re-span their children.

@@ -29,6 +29,6 @@ MCP-first (`mcp__github__*`).
 5. **Never commit the mirror** (it's git-ignored).
 
 ## Notes
-- The authoritative status is the `status:*` label; open/closed state and board field
-  values may also be captured for reference.
+- The authoritative status is the board's Status; the `status:*` label mirrors it (synced
+  every 30 minutes, `docs/board-status.md`), so reading the label is fine.
 - This is the read primitive that `wi-sync` builds on.

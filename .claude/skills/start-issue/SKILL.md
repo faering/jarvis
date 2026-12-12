@@ -29,14 +29,15 @@ GitHub MCP** (`mcp__github__*`), not `gh` (see [[reference-github-token-split]] 
    (the `prune-branches` skill; deletes only branches of merged PRs).
    (Push auth uses the local credential helper: `git config --local
    credential.https://github.com.helper '!gh auth git-credential'`.)
-4. **Reconcile the board first** (safety net for anything the `board-status` workflow
-   missed: closed issues to Done, labels, close dates; [docs/board-status.md](../../../docs/board-status.md)):
+4. **Sync labels from the board first** (the scheduled `board-status` run, done now: labels
+   follow the board, closed issues to Done with their close date; [docs/board-status.md](../../../docs/board-status.md)):
    `python3 scripts/board/board_status.py reconcile` (uses `GH_TOKEN` + `GITHUB_PAT`; add
    `--dry-run` to preview). Mention what it fixed, if anything.
 5. **Move the board card to In Progress** - `projects_write update_project_item`
    (owner `faering`, project 3), resolving the item by `item_owner/item_repo/issue_number`:
-   `updated_field {"name":"Status","value":"In Progress"}`. Also flip the issue's
-   `status:*` label to `status:in-progress` via `issue_write update`.
+   `updated_field {"name":"Status","value":"In Progress"}`. The board is the source of
+   truth; also flip the `status:*` label to `status:in-progress` (`issue_write update`) so
+   it doesn't lag until the next scheduled sync.
 6. **Self-assign** - `issue_write update` with `assignees: ["faering"]` (confirm the login
    with `get_me` if unsure).
 7. **Roadmap** - per the `roadmap` skill (rule 4): `Start date` = today, `Sprint` = current
@@ -49,5 +50,5 @@ finish with the `open-pr` skill (PR body carries `Closes #<n>`; **rebase-only** 
 attribution lines).
 
 ## Notes
-- Don't set the card to **Done** by hand - the PR closing the issue drives that (the
-  `board-status` workflow moves closed issues to Done and sets their Target date).
+- Don't set the card to **Done** by hand - the PR closing the issue drives that (the built-in
+  "Item closed" workflow moves it; `board-status` catches misses and sets the Target date).
