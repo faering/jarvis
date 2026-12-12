@@ -120,6 +120,11 @@ def test_agent_message_types_are_in_schema() -> None:
     assert _agent_message_types() <= DEFS.keys()
 
 
+def test_agent_handles_the_app_to_agent_types() -> None:
+    """The types the app sends (ping, say, listen) are dispatched by the agent."""
+    assert {"ping", "say", "listen"} <= _agent_message_types()
+
+
 @pytest.mark.parametrize(
     ("kind", "example"), [(kind, ex) for kind, d in DEFS.items() for ex in d["examples"]]
 )

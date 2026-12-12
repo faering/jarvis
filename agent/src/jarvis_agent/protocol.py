@@ -16,7 +16,9 @@ Message types (payloads):
   on after ``done``, so a later failure is only logged).
   ``command`` {name}: ask the app to run a command from the schema's closed list
   (ADR 0013); for now only after a fixed phrase (``jarvis_agent.commands``, #223).
-- client -> agent: ``ping``; ``say`` {text, deep?} (a text utterance for the voice loop).
+- client -> agent: ``ping``; ``say`` {text, deep?} (a text utterance for the voice loop);
+  ``listen`` {} (tap to talk: start listening like the wake word, VAD ends the turn;
+  ADR 0014).
 """
 
 from typing import Any

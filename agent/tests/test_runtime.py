@@ -145,3 +145,27 @@ def test_reply_not_spoken_is_flagged_additively() -> None:
     unspoken = _event(ReplyText(text="hi", done=True, spoken=False)).payload
     assert spoken == {"text": "hi", "done": True, "degraded": False}  # unchanged
     assert unspoken == {"text": "hi", "done": True, "degraded": False, "spoken": False}
+
+
+def test_listen_starts_listening(ws: WebSocketTestSession) -> None:
+    # Tap to talk (ADR 0014): like the wake word, it starts a turn in Listening; the mic's
+    # utterance (ended by VAD) then continues that turn. Unknown payload fields are ignored.
+    ws.send_json({"v": 0, "type": "listen", "id": "l-1", "payload": {"future": 1}})
+    frame = ws.receive_json()
+    assert (frame["type"], frame["payload"]["state"]) == ("state", "listening")
+    assert re.fullmatch(r"[0-9a-f]{32}", frame["payload"]["trace_id"])  # the turn's trace
+
+    ws.send_json({"v": 0, "type": "ping", "id": "after"})
+    assert ws.receive_json()["type"] == "pong"
+
+
+def test_listen_without_runtime_is_unavailable() -> None:
+    with TestClient(app).websocket_connect("/ws") as ws:  # no lifespan: no voice loop
+        ws.receive_json()  # hello
+        ws.send_json({"v": 0, "type": "listen", "id": "l-2"})
+        reply = ws.receive_json()
+        assert (reply["type"], reply["id"], reply["payload"]["code"]) == (
+            "error",
+            "l-2",
+            "unavailable",
+        )

@@ -20,6 +20,7 @@ export const MESSAGE_TYPES = [
   "transcript",
   "reply",
   "command",
+  "listen",
 ] as const;
 
 export type MessageType = (typeof MESSAGE_TYPES)[number];
@@ -62,6 +63,14 @@ export function traceIdOf(payload: Record<string, unknown>): string | null {
 export interface ErrorPayload {
   code: string;
   message: string;
+}
+
+/**
+ * A `listen` frame (app to agent): start listening, as a tap to talk (ADR 0014). The
+ * agent treats it like the wake word, and voice activity detection ends the turn.
+ */
+export function listen(id: string | null = null): Envelope {
+  return envelope("listen", id);
 }
 
 export function envelope(

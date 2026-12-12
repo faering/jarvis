@@ -18,6 +18,7 @@ To change one, add a new ADR that supersedes it and update the old one's status.
 | [0011](0011-log-format-and-levels.md) | Plain-text logs on the Pi, OpenTelemetry-shaped, one set of levels | Accepted |
 | [0012](0012-model-catalogue.md) | A model catalogue, with the model per role chosen per device | Accepted |
 | [0013](0013-agent-decides-app-executes.md) | The agent decides, the app executes: `command` messages from a closed list (initial: fixed phrases, #223) | Accepted |
+| [0014](0014-tap-to-talk-listen-message.md) | Tap to talk: a `listen` message (app to agent) starts listening, VAD ends the turn | Accepted |
 
 Template:
 

@@ -6,7 +6,7 @@ producer/consumer queue and yields at turn boundaries, so a barge-in wins instan
 ```mermaid
 stateDiagram-v2
   [*] --> Idle
-  Idle --> Listening: wake word / touch
+  Idle --> Listening: wake word / touch / listen (tap to talk)
   Listening --> Idle: timeout / cancel
   Listening --> Routing: turn boundary (end of utterance)
   Routing --> Speaking: local response (1-4B)
@@ -38,7 +38,8 @@ turns from conversation memory are the LLM context. A `degraded` reply (heavy wa
 answered) is spoken as-is and only flagged to the UI.
 `runtime.py` builds it all in the FastAPI lifespan (audio out: `NullSink` off-device).
 
-WebSocket (envelope v0, additive): client `say` {text, deep?}; agent `state` {state},
+WebSocket (envelope v0, additive): client `say` {text, deep?} and `listen` {} (tap to
+talk, a `Wake`; VAD ends the turn, ADR 0014); agent `state` {state},
 `transcript` {text}, `reply` {delta, done: false, degraded} while streaming, then
 `reply` {text, done: true, degraded, spoken?}. `done` means the reply is complete; storing
 it in memory is best-effort (a failure is logged). `spoken: false` means the speech queue
