@@ -90,6 +90,10 @@ wins over the file, and an empty env var counts as unset.
 | `levels` | | `{}` | Level per logger, by the name in the line |
 | `daily_cap_mb` | | `500` | Per-day file cap in MiB |
 | `tracing` | `JARVIS_TRACING` | `true` | Write turn spans (see [Tracing](#tracing)); `off` / `false` disables |
+| `budget_gb` | | `20` | Folder budget in GiB (for the watcher) |
+| `alert_pct` | | `80` | Watcher alerts at this % of a budget |
+| `clear_pct` | | `70` | ... and again only after dropping below this % |
+| `watch_interval_s` | | `60` | Seconds between watcher checks |
 
 ```toml
 [logging]
@@ -130,9 +134,12 @@ level = "INFO"
   with only the log group) deletes files older than 90 days, then the oldest files until the
   folder is under budget. It touches only `jarvis-*-YYYY-MM-DD.log` files and never today's
   (they're open, so deleting frees nothing). `--dry-run` shows what it would delete.
-- **Watcher:** the agent checks the folder every minute. At **80%** of the folder budget,
-  or of a component's daily cap, it logs a WARN and Jarvis tells you; it alerts again only
-  after usage has dropped below 70%.
+- **Watcher:** the agent checks the folder every minute (`jarvis_agent.logs.watch`, off
+  the event loop). At **80%** of the folder budget, or of a component's file for today vs.
+  the daily cap, it logs a WARN (`log budget at 80%`) and sends an `alert` (`log_budget`)
+  to the app, which shows it as a banner (spoken too once the notification policy, #71,
+  lands). A client that connects later still gets it; it alerts again only after usage has
+  dropped below 70%. Off when `dir` is unset.
 
 ## Reading logs
 

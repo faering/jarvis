@@ -2,7 +2,8 @@
 
 ``start_runtime()`` builds everything from the layered config (``load_config()``: profile,
 ``JARVIS_CONFIG`` file, env), including the ``[models]`` role assignment (#56); ``lifespan``
-ties it to the FastAPI app. Audio output defaults to
+ties it to the FastAPI app. With a log folder (``[logging] dir``), the log budget watcher
+runs too (``jarvis_agent.logs.watch``). Audio output defaults to
 ``NullSink``: the real speaker sink is Pi hardware. The mic (``MicSource``) is attached
 when the ``mic`` hardware is present; ``Runtime.start_listening()`` starts a turn.
 
@@ -25,6 +26,7 @@ from jarvis_agent.ears import MicDevice, MicSource, SoundDeviceMic
 from jarvis_agent.hardware import detect
 from jarvis_agent.logs import LogSettings, kv
 from jarvis_agent.logs.setup import Logging
+from jarvis_agent.logs.watch import LogBudgetWatcher
 from jarvis_agent.loop import VoiceLoop
 from jarvis_agent.routing import Router, build_router
 from jarvis_agent.speech import AudioSink, NullSink, SpeechQueue
@@ -78,6 +80,7 @@ class Runtime:
     loop: VoiceLoop
     _stack: AsyncExitStack
     mic: MicSource | None = None
+    logs: LogBudgetWatcher | None = None
 
     def start_listening(self) -> bool:
         """Tap to talk (#288) and the wake word (#290): start a listening turn. False if
@@ -95,6 +98,7 @@ async def start_runtime(
     store_settings: StoreSettings | None = None,
     sink: AudioSink | None = None,
     mic: MicDevice | None = None,
+    log_settings: LogSettings | None = None,
 ) -> Runtime:
     """Build and start everything; if any step fails, what already started is closed.
 
@@ -103,10 +107,11 @@ async def start_runtime(
     None = the system mic if the config was loaded and the ``mic`` hardware is present.
     """
     config: JarvisConfig | None = None
-    if backend_settings is None or store_settings is None:
+    if backend_settings is None or store_settings is None or log_settings is None:
         config = load_config()
         backend_settings = backend_settings or config.backend_settings()
         store_settings = store_settings or config.store_settings()
+        log_settings = log_settings or config.logging
     async with AsyncExitStack() as stack:
         backends = build_backends(backend_settings)
         stack.push_async_callback(backends.aclose)
@@ -123,7 +128,13 @@ async def start_runtime(
         source = _attach_mic(loop, mic, config)
         if source is not None:
             stack.push_async_callback(source.aclose)
-        return Runtime(backends, router, speech, state, loop, stack.pop_all(), source)
+        watcher = LogBudgetWatcher.from_settings(log_settings)
+        if watcher is not None:
+            watcher.start()
+            stack.push_async_callback(watcher.aclose)
+        return Runtime(
+            backends, router, speech, state, loop, stack.pop_all(), mic=source, logs=watcher
+        )
 
 
 def _attach_mic(

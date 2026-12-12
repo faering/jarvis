@@ -188,6 +188,22 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "alert"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/alert"
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -418,6 +434,29 @@
       "properties": {},
       "required": [],
       "examples": [{}]
+    },
+    "alert": {
+      "description": "agent -> app: something the user should know outside a turn, shown as a banner (later also spoken, via the notification policy #71). Sent when raised, and again to each client that connects while it is still active. The app shows message as-is.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "Machine-readable, e.g. log_budget: the log folder or a component's daily log is at 80% of its budget (docs/logging.md). Receivers treat unknown codes like any other alert.",
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "description": "Human-readable, one sentence.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["code", "message"],
+      "examples": [
+        {
+          "code": "log_budget",
+          "message": "Logs are at 81% of their 20 GiB budget."
+        }
+      ]
     }
   }
 }

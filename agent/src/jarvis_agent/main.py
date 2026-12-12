@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from jarvis_agent import protocol, tracing
 from jarvis_agent.logs import current_trace_id, kv, traced
+from jarvis_agent.logs.watch import Alert
 from jarvis_agent.loop import (
     Command,
     LoopBusy,
@@ -54,6 +55,10 @@ async def ws(websocket: WebSocket) -> None:
     if loop is not None:
         # A new client learns the current state right away, not at the next change.
         _post(outbox, protocol.state(loop.state.value))
+    watcher = runtime.logs if runtime is not None else None
+    unwatch = watcher.subscribe(lambda a: _post(outbox, _alert(a))) if watcher else None
+    for active in watcher.active if watcher is not None else []:
+        _post(outbox, _alert(active))  # raised before this client connected
     writer = asyncio.create_task(_write(websocket, outbox), name="ws-writer")
     try:
         while True:
@@ -76,6 +81,8 @@ async def ws(websocket: WebSocket) -> None:
     finally:
         if unsubscribe is not None:
             unsubscribe()
+        if unwatch is not None:
+            unwatch()
         writer.cancel()
         await asyncio.gather(writer, return_exceptions=True)
 
@@ -157,6 +164,10 @@ def _event(event: LoopEvent) -> protocol.Envelope:
             )
         case Command(name):
             return protocol.command(name, trace_id=event.trace_id)
+
+
+def _alert(alert: Alert) -> protocol.Envelope:
+    return protocol.alert(alert.code, alert.message)
 
 
 def _post(outbox: asyncio.Queue[protocol.Envelope], envelope: protocol.Envelope) -> None:
