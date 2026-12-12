@@ -3,7 +3,8 @@
 ``start_runtime()`` builds everything from the layered config (``load_config()``: profile,
 ``JARVIS_CONFIG`` file, env), including the ``[models]`` role assignment (#56); ``lifespan``
 ties it to the FastAPI app. Audio output defaults to
-``NullSink``: the real speaker sink, like the mic source, is Pi hardware.
+``NullSink``: the real speaker sink is Pi hardware. The mic (``MicSource``) is attached
+when the ``mic`` hardware is present; ``Runtime.start_listening()`` starts a turn.
 
 ``start_logging()`` configures logging from the ``[logging]`` config section; ``lifespan``
 calls it unless the entrypoint (``python -m jarvis_agent``) already did.
@@ -19,7 +20,9 @@ from fastapi import FastAPI
 
 from jarvis_agent import logs, tracing
 from jarvis_agent.backends import Backends, BackendSettings, build_backends
-from jarvis_agent.config import ConfigError, load_config
+from jarvis_agent.config import ConfigError, JarvisConfig, load_config
+from jarvis_agent.ears import MicDevice, MicSource, SoundDeviceMic
+from jarvis_agent.hardware import detect
 from jarvis_agent.logs import LogSettings, kv
 from jarvis_agent.logs.setup import Logging
 from jarvis_agent.loop import VoiceLoop
@@ -74,6 +77,12 @@ class Runtime:
     state: State
     loop: VoiceLoop
     _stack: AsyncExitStack
+    mic: MicSource | None = None
+
+    def start_listening(self) -> bool:
+        """Tap to talk (#288) and the wake word (#290): start a listening turn. False if
+        there is no mic or it is already listening."""
+        return self.mic.start_listening() if self.mic is not None else False
 
     async def aclose(self) -> None:
         """Shut down in reverse start order: loop, offloaded work, speech, store, clients."""
@@ -85,12 +94,15 @@ async def start_runtime(
     backend_settings: BackendSettings | None = None,
     store_settings: StoreSettings | None = None,
     sink: AudioSink | None = None,
+    mic: MicDevice | None = None,
 ) -> Runtime:
     """Build and start everything; if any step fails, what already started is closed.
 
     Settings not passed in come from ``load_config()``; an invalid config raises
-    ``ConfigError`` (listing every problem) before anything starts.
+    ``ConfigError`` (listing every problem) before anything starts. ``mic``: the mic device;
+    None = the system mic if the config was loaded and the ``mic`` hardware is present.
     """
+    config: JarvisConfig | None = None
     if backend_settings is None or store_settings is None:
         config = load_config()
         backend_settings = backend_settings or config.backend_settings()
@@ -108,7 +120,28 @@ async def start_runtime(
         loop = VoiceLoop(router, speech, backends.stt, state.memory)
         loop.start()
         stack.push_async_callback(loop.aclose)
-        return Runtime(backends, router, speech, state, loop, stack.pop_all())
+        source = _attach_mic(loop, mic, config)
+        if source is not None:
+            stack.push_async_callback(source.aclose)
+        return Runtime(backends, router, speech, state, loop, stack.pop_all(), source)
+
+
+def _attach_mic(
+    loop: VoiceLoop, device: MicDevice | None, config: JarvisConfig | None
+) -> MicSource | None:
+    """The mic as the loop's audio source. It is only opened once listening starts."""
+    settings = config.listening if config is not None else None
+    if device is None and config is not None:
+        mic = detect({"mic": config.hardware.mic})["mic"]
+        log.info("mic probed", extra=kv(present=mic.present, reason=mic.reason))
+        if mic.present:
+            device = SoundDeviceMic(config.listening.mic_device)
+    if device is None:
+        return None
+    source = MicSource(device, settings)
+    loop.attach(source)
+    loop.subscribe(source.on_loop_event)
+    return source
 
 
 @asynccontextmanager

@@ -14,6 +14,10 @@ COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
 FROM python:3.14-slim
+# PortAudio for mic capture (sounddevice loads it at runtime; jarvis_agent.ears).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libportaudio2 \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home jarvis
 # State store (JARVIS_STATE_DB default /data/jarvis.db); a named volume inherits this owner.
 RUN mkdir -p /data && chown jarvis /data

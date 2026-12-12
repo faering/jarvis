@@ -9,6 +9,8 @@ dependencies = [
   "uvicorn[standard]>=0.53",
   "pydantic>=2.13",
   "httpx>=0.28",
+  "sounddevice>=0.5",
+  "webrtcvad-wheels>=2.0",
 ]
 
 [project.optional-dependencies]
