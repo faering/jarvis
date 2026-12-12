@@ -199,7 +199,7 @@ log "operator=$operator codename=$codename arch=$arch repo=$repo"
 
 # ---- 1. packages ---------------------------------------------------------------------------
 section "packages"
-apt_install ca-certificates curl gpg jq python3 nftables unattended-upgrades vim
+apt_install ca-certificates curl gpg iw jq python3 nftables unattended-upgrades vim
 # Docker and Tailscale from their official apt repos (arm64 Debian builds), keys pinned above.
 ensure_key /etc/apt/keyrings/docker.asc https://download.docker.com/linux/debian/gpg "$DOCKER_KEY_FPR"
 ensure_key /usr/share/keyrings/tailscale-archive-keyring.gpg \
