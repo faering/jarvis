@@ -59,9 +59,11 @@ flowchart LR
   It rolls out only that component, and refuses a pair that fails
   [COMPATIBILITY.md](../COMPATIBILITY.md). The agent must turn healthy and report the
   expected version; the app's installed package version must match.
-- **Models:** before replacing the agent, the deploy starts the Pi's `ollama` service and
-  pulls the models the new agent is assigned (`models pull --assigned`, [models](models.md)).
-  If that fails, the deploy stops and the running agent is left as it was.
+- **Models:** before replacing the agent, the deploy starts the Pi's `ollama` (LLM) and
+  `speaches` (speech-to-text) services and pulls the models the new agent is assigned
+  (`models pull --assigned`, [models](models.md)). If that fails, the deploy stops and the
+  running agent is left as it was. A compose file with `ollama` but no `speaches` (from
+  before #286) fails the deploy: re-run the Pi setup.
 - **Rollback** is automatic on a failed rollout (previous image or `.deb`). To go back on
   purpose, run `deploy` by hand with the older version. A failed *first* agent deploy
   removes the container instead. The app `.deb` is staged in `~/jarvis/incoming/` and
@@ -85,6 +87,9 @@ flowchart LR
 - Root-owned on the Pi: runtime config `/opt/jarvis/agent.env` (600), agent state
   `/var/lib/jarvis/agent.env`. The app's state and `.deb`s stay in `~deploy/jarvis/`.
 - The root scripts and compose file change only when an admin re-runs the Pi setup.
+- The agent container's only host device is `/dev/snd` (the USB mic; `rw`, no `mknod`),
+  through the `audio` group (GID 29). That also covers HDMI audio and the ALSA control
+  nodes: narrowing it to the capture node alone would need fixed card numbers.
 - Deploys log to `/var/log/jarvis/jarvis-deploy-<date>.log` (`jarvis-logs --component
   deploy`) and stderr. The app's rollback decisions show only in the job output: `deploy` is
   not in `jarvis-log`, so it can't write or delete logs.

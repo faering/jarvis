@@ -28,6 +28,8 @@ DEPLOY_USER=deploy
 LOG_GROUP=jarvis-log
 LOG_GID=2750
 LOG_DIR=/var/log/jarvis
+# The sound devices' group, as the agent container joins it (deploy/pi/docker-compose.yml).
+AUDIO_GID=29
 # Unused on this device: mDNS (Tailscale MagicDNS replaces jarvis.local), printing, modems.
 UNUSED_UNITS=(avahi-daemon.service avahi-daemon.socket cups.service cups.socket cups.path
   cups-browsed.service ModemManager.service)
@@ -345,6 +347,11 @@ elif ! meta_ok "$(p /opt/jarvis/agent.env)" 600 root:root; then
     bash -c "chmod 600 \"\$1\"; ((\$2)) || chown root:root \"\$1\"" _ "$(p /opt/jarvis/agent.env)" "$fake"
 fi
 ensure_dir /var/lib/jarvis 700 root:root
+# The agent container gets /dev/snd and joins audio by number (compose group_add): the host's
+# audio GID must be the one the compose file names (Raspberry Pi OS: 29). Check only.
+audio_gid="$(getent group audio | cut -d: -f3 || true)"
+[[ -z "$audio_gid" || "$audio_gid" == "$AUDIO_GID" ]] ||
+  die "group audio has GID $audio_gid, not $AUDIO_GID: the agent couldn't open the mic (deploy/pi/docker-compose.yml group_add)"
 
 # ---- 4b. log files (docs/logging.md, ADR 0011) ---------------------------------------------
 section "log files"

@@ -77,7 +77,7 @@ agent/src/jarvis_agent/
 frontend/src/    the app: agent client, presence screens, conversation, logging
 frontend/src-tauri/  the app's Rust side (window, log file)
 packages/        shared TypeScript: protocol (the WebSocket schema), config
-deploy/pi/       the Pi's compose stack (agent + Ollama)
+deploy/pi/       the Pi's compose stack (agent, Ollama, speaches)
 scripts/         pi/ setup, deploy/ root scripts, release/ tools, logs/ jarvis-logs
 .claude/         agent skills and rules; .devcontainer/; .github/ workflows
 ```
@@ -102,7 +102,7 @@ every role has a deterministic mock, the default in tests, CI and the devcontain
 | Role | Interface | Dev backend | Pi backend |
 |---|---|---|---|
 | LLM | `chat`, `stream` | OpenAI-compatible HTTP → Ollama | Hailo-Ollama¹ |
-| STT | `transcribe` | OpenAI-compatible HTTP → speaches (Whisper) | TBD (Hailo Whisper / CPU) |
+| STT | `transcribe` | OpenAI-compatible HTTP → speaches (Whisper) | same, Whisper base.en on the CPU (#286); maybe Hailo later (#285) |
 | TTS | `synthesize` | OpenAI-compatible HTTP → speaches (Piper) | Piper (CPU) |
 | Heavy LLM | `chat`, `stream` | none (→ LLM) or OpenAI-compatible HTTP → vLLM / cloud | same |
 | Vision | `detect` | mock only | IMX500 / Hailo (#35, #60) |

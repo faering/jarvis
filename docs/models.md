@@ -18,6 +18,7 @@ LAB="--base-url http://ollama-lab:11434/v1"
 
 m list                                   # the catalogue, and this device's model per role
 m pull ollama:gemma3:1b $LAB             # download (any Ollama model: ollama:<name>)
+m pull faster-whisper-tiny-en            # a speaches (STT) model, into the Pi's speaches
 m pull --assigned                        # the models this device uses (the deploy runs this)
 m chat ollama:gemma3:1b $LAB             # talk to it; /reset, /quit
 m bench ollama:gemma3:1b ollama:llama3.2:3b $LAB                                  # compare
@@ -26,6 +27,33 @@ docker exec jarvis-agent-1 python -m jarvis_agent.models bench \
 ```
 In dev: `cd agent`, `docker compose up -d ollama`, then
 `JARVIS_RUNTIME_OLLAMA_URL=http://ollama:11434/v1 uv run python -m jarvis_agent.models …`.
+
+## Speech-to-text on the Pi
+The Pi stack runs speaches (faster-whisper) on the CPU, STT only: no TTS voice until the Pi
+has a speaker. The `home` profile uses **`faster-whisper-base-en`** (Whisper base.en, int8),
+the same model as dev (#286). Why that size, on a Pi 5 CPU, which Ollama shares:
+- `tiny.en` (39M) is the fastest but makes noticeably more mistakes on short commands and
+  names. It's in the catalogue as the fallback (`faster-whisper-tiny-en`).
+- `base.en` (74M) is expected to transcribe a 5 s command in about a second, warm.
+- `small.en` (244M) and larger are expected to need several seconds per command: too slow
+  for the hot path.
+
+These are expectations, not measurements. Measure on the Pi, warm (the second run), and
+record the result in a dated note in [`experiments/`](experiments/):
+```sh
+arecord -l                                            # the USB mic's card number
+arecord -D plughw:<card>,0 -f S16_LE -r 16000 -c 1 -d 5 /tmp/cmd.wav   # say a command
+docker cp /tmp/cmd.wav jarvis-speaches-1:/tmp/cmd.wav
+stt() { docker exec jarvis-speaches-1 curl -s -o /dev/null -w '%{time_total}s\n' \
+  -F file=@/tmp/cmd.wav -F model="$1" http://127.0.0.1:8000/v1/audio/transcriptions; }
+stt Systran/faster-whisper-base.en; stt Systran/faster-whisper-base.en      # cold, warm
+docker exec jarvis-speaches-1 curl -s -F file=@/tmp/cmd.wav \
+  -F model=Systran/faster-whisper-base.en http://127.0.0.1:8000/v1/audio/transcriptions
+m pull faster-whisper-tiny-en                          # to compare (m: see above)
+stt Systran/faster-whisper-tiny.en; stt Systran/faster-whisper-tiny.en
+```
+Under 1.5 s warm for a 5 s command keeps base.en; otherwise switch `home` to tiny.en. STT may
+later move to the Hailo-10H (spike #285); that would be a new catalogue entry and runtime.
 
 ## Reading `bench`
 | Column | Meaning |
@@ -44,7 +72,11 @@ Add it to the catalogue, then in the device profile:
 ```toml
 [models]
 llm = "qwen2.5-1.5b"
+stt = "faster-whisper-base-en"
 [runtimes.ollama]
 base_url = "http://ollama:11434/v1"
+[runtimes.speaches]
+base_url = "http://speaches:8000/v1"
 ```
+`models pull --assigned` (and so the deploy) downloads Ollama and speaches models.
 Or env: `JARVIS_MODEL_LLM=<id>`, `JARVIS_RUNTIME_OLLAMA_URL=<url>`.
