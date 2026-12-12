@@ -6,10 +6,11 @@
 # JARVIS_RUNTIME_<NAME>_URL). `python -m jarvis_agent.models list` shows the result.
 #
 #   roles    llm | heavy_llm | stt | tts | vlm | wake_word | embed | vision
-#            (llm, heavy_llm, stt and tts are wired to backends today; the rest are listed
-#            ahead of the vision and voice work)
+#            (llm, heavy_llm, stt and tts are wired to backends today, wake_word to the
+#            detector in jarvis_agent.ears.wake; the rest are listed ahead of the vision work)
 #   runtime  the server that runs it: ollama, speaches, a cloud or Faelab endpoint (all
-#            OpenAI-compatible, ADR 0003), or hailo / imx500 (not wired yet, #60 / #61)
+#            OpenAI-compatible, ADR 0003), micro_wake_word (inside the agent, ADR 0017),
+#            or hailo / imx500 (not wired yet, #60 / #61)
 #   source   the runtime's own name for the model, pinned
 #   voice    TTS only: the voice to ask for
 
@@ -44,3 +45,11 @@ source = "speaches-ai/piper-en_US-lessac-medium"
 voice = "lessac"
 size = "medium quality"
 notes = "Dev default text-to-speech. Check the voice's model card for its licence."
+
+[model."micro-hey-jarvis"]
+roles = ["wake_word"]
+runtime = "micro_wake_word"
+source = "hey_jarvis"
+size = "about 50 KB int8 TFLite, streaming"
+licence = "Apache-2.0"
+notes = "Wake word \"Hey Jarvis\" (microWakeWord, bundled with pymicro-wakeword; ADR 0017). Runs inside the agent on the Pi CPU. A bare \"Jarvis\" needs a custom-trained model: catalogue it with source = the path to its .json manifest."

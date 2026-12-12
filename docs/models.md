@@ -55,6 +55,30 @@ stt Systran/faster-whisper-tiny.en; stt Systran/faster-whisper-tiny.en
 Under 1.5 s warm for a 5 s command keeps base.en; otherwise switch `home` to tiny.en. STT may
 later move to the Hailo-10H (spike #285); that would be a new catalogue entry and runtime.
 
+## Wake word
+`micro-hey-jarvis` (microWakeWord, ADR 0017) runs inside the agent on the Pi CPU and
+listens for **"Hey Jarvis"**. It is off until measured; turn it on with
+`[wake_word] enabled = true` (or `JARVIS_WAKE_WORD=on`). `threshold` (empty = the model's
+0.97; `JARVIS_WAKE_THRESHOLD`) trades misses against false accepts; `cooldown_s` (2) keeps
+one "Hey Jarvis" one turn. Measure on the Pi with the agent's wake word off (it holds the
+mic otherwise) and record the result in a dated note in [`experiments/`](experiments/):
+```sh
+a() { docker exec -it jarvis-agent-1 "$@"; }
+a python -m jarvis_agent.ears.measure live --seconds 600   # CPU %, and what it hears
+# recordings: 20+ clips of "Hey Jarvis" (different voices, distances), 1 h+ without it
+mkdir -p wake other
+for i in $(seq -w 1 20); do arecord -D plughw:<card>,0 -f S16_LE -r 16000 -c 1 -d 3 wake/$i.wav; done
+arecord -D plughw:<card>,0 -f S16_LE -r 16000 -c 1 -d 3600 other/room-tv.wav
+docker cp wake jarvis-agent-1:/tmp/wake && docker cp other jarvis-agent-1:/tmp/other
+a python -m jarvis_agent.ears.measure files --wake /tmp/wake --other /tmp/other
+```
+`live`: say "Hey Jarvis" N times (misses = N minus detections), then leave it with the TV or
+talk for false accepts; ignore the first CPU line (startup). `files` prints misses and
+false accepts per hour per threshold, and the CPU per second of audio. Aim for under 1 false
+accept per hour and under 10% misses; pick the threshold from the table. A bare "Jarvis"
+needs a model trained with the [microWakeWord notebook](https://github.com/OHF-Voice/micro-wake-word),
+catalogued with `source` = its `.json` manifest.
+
 ## Reading `bench`
 | Column | Meaning |
 |---|---|

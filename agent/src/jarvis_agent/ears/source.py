@@ -67,11 +67,12 @@ class MicSource:
     def listening(self) -> bool:
         return self._capture is not None
 
-    def start_listening(self) -> bool:
-        """Start a turn now (never blocks). False if already listening or closed."""
+    def start_listening(self, trace_id: str | None = None) -> bool:
+        """Start a turn now (never blocks), under ``trace_id`` if given (the wake word's).
+        False if already listening or closed."""
         if self._closed or self._capture is not None:
             return False
-        self._events.put_nowait(Wake())
+        self._events.put_nowait(Wake(trace_id))
         self._capture = asyncio.create_task(self._listen(), name="mic-capture")
         return True
 

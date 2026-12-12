@@ -140,6 +140,9 @@ def cmd_list(config: JarvisConfig | None, problems: list[str], out: TextIO) -> i
                 uses = f"{settings.model} @ {settings.base_url}"
             else:
                 uses = settings.backend
+        elif role == "wake_word":  # runs inside the agent (jarvis_agent.ears.wake)
+            model_id = config.wake_model()
+            uses = "on" if config.wake_word.enabled else "off"
         else:
             uses = "not wired yet" if model_id else ""
         if model_id or role in WIRED:

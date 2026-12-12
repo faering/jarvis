@@ -62,6 +62,11 @@ memory keeps the earlier one as context. The loop tracks the transcript per utte
 itself, so a typed `say` is never taken for a voice turn. Listening starts at the press
 either way: the mic opens before the loop has wound down the cancelled reply.
 
+The wake word (#290, ADR 0017, `[wake_word] enabled`, off by default) reads the same capture
+stream (`SharedMic`), skips inference while a turn listens, and calls
+`Runtime.start_listening()` on "Hey Jarvis" inside a `wake` span; the turn continues that
+trace. Tap to talk works with it off or failing. Measure it: [models.md](models.md#wake-word).
+
 WebSocket (envelope v0, additive): client `say` {text, deep?} and `listen` {} (tap to
 talk, `Runtime.start_listening()`; VAD ends the turn, ADR 0014; `error: unavailable` without
 a mic, `busy` when input is backed up, ignored while listening); agent `state` {state},

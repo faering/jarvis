@@ -158,11 +158,11 @@ class FakeMic:
         self.loop = loop
         self.presses = 0
 
-    def start_listening(self) -> bool:
+    def start_listening(self, trace_id: str | None = None) -> bool:
         self.presses += 1
         if self.presses > 1:
             return False
-        self.loop.submit(Wake())
+        self.loop.submit(Wake(trace_id))
         return True
 
 
