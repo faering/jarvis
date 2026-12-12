@@ -9,7 +9,7 @@ default_stages: [pre-commit]
 repos:
   # ---- Hygiene ------------------------------------------------------------
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -25,10 +25,10 @@ repos:
 
   # ---- Secrets (Betterleaks; docs/development.md "Secret scanning") -------
   # v1 is the maintained stable line; v2 is still a release candidate. pre-commit builds
-  # the pinned tag from source (Go is fetched if missing). CI's `secrets` job re-runs
+  # the pinned commit from source (Go is fetched if missing). CI's `secrets` job re-runs
   # the pre-push hook over every PR's commits, so skipping a hook locally doesn't help.
   - repo: https://github.com/betterleaks/betterleaks
-    rev: v1.10.1
+    rev: 39d5bdcf34db54e944facac5cf6e8b03db5e2b99 # frozen: v1.10.1
     hooks:
       # Staged changes, on every commit (upstream entry: git --pre-commit --staged).
       - id: betterleaks
@@ -45,7 +45,7 @@ repos:
 
   # ---- Python: lint + format ---------------------------------------------
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.8
+    rev: 2eeb5678de71a00c0902cbda7105d328432f72cb # frozen: v0.16.8
     hooks:
       - id: ruff-check
         args: ["--fix"]
@@ -53,7 +53,7 @@ repos:
 
   # ---- Web (TS/JS/JSON/MD/YAML): format ----------------------------------
   - repo: https://github.com/rbubley/mirrors-prettier
-    rev: v3.9.9
+    rev: ef4a397f916211b4a39ccf9d3d9cbb6562157251 # frozen: v3.9.9
     hooks:
       - id: prettier
         files: ^(frontend|packages)/.*\.(ts|tsx|js|jsx|mjs|css|scss|html|json|md|ya?ml)$
@@ -62,7 +62,7 @@ repos:
 
   # ---- Conventional Commits ----------------------------------------------
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: v4.19.0
+    rev: 3f5ccc87b27966d9ed21cf5ea8ec2fba38ca65ce # frozen: v4.19.0
     hooks:
       - id: commitizen
         stages: [commit-msg]
@@ -83,6 +83,32 @@ repos:
         language: pygrep
         entry: '(?i)co-authored-by:.*(claude|anthropic)|generated with \[?claude|claude\.com/claude-code|claude\.ai/code/session'
         stages: [commit-msg]
+      # AGENTS.md Standards: third-party code is pinned by commit SHA or digest (#324).
+      # The comment must be the bare version, or Dependabot can't rewrite it on a bump.
+      - id: pinned-actions
+        name: actions pinned by commit SHA, bare version comment
+        language: pygrep
+        entry: '^\s*(-\s+)?uses:\s*["'']?(?![\s"''])(?!\./)(?!docker://\S+@sha256:[0-9a-f]{64})(?![\w.-]+/[\w./-]+@[0-9a-f]{40}["'']?\s+#\s+v?\d\S*\s*$)'
+        files: ^\.github/(workflows|actions)/.*\.ya?ml$
+      - id: pinned-hooks
+        name: hook repos pinned by commit SHA, frozen version comment
+        language: pygrep
+        entry: '^\s*rev:\s*(?!\s)(?![0-9a-f]{40}\s+#\s+frozen:\s+v?\d\S*\s*$)'
+        files: ^\.pre-commit-config\.yaml$
+      - id: pinned-images
+        name: images pinned by digest (image:tag@sha256:...)
+        language: pygrep
+        # Skips stage names (FROM build), our own locally built image and ${...} refs
+        # (the agent's deploy-time digest, #121).
+        entry: '^\s*image:\s*["'']?(?![\s"''])(?!\S+@sha256:[0-9a-f]{64})(?!jarvis-agent:)(?!\S*\$\{)|^FROM\s+(--platform=\S+\s+)?(?![\s-])(?!\S+@sha256:[0-9a-f]{64})(?=\S*[:/])'
+        files: (^|/)(Dockerfile[^/]*|(docker-)?compose[^/]*\.ya?ml)$
+      - id: pinned-hooks-test
+        name: pinned-* hook tests
+        language: system
+        entry: python3 -m unittest scripts/test_pinned_hooks.py
+        files: ^(\.pre-commit-config\.yaml|scripts/test_pinned_hooks\.py)$
+        pass_filenames: false
+        stages: [pre-push]
       - id: eslint
         name: eslint + tsc (JS workspace)
         language: system

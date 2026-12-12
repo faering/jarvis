@@ -49,7 +49,7 @@ services:
   # Local LLM server (docs/models.md). Pinned; reachable only on jarvis-net, no host port.
   # The deploy pulls the models the agent is assigned (models pull --assigned).
   ollama:
-    image: ollama/ollama:0.34.3
+    image: ollama/ollama:0.34.3@sha256:7ab595e4ead391f6818c7215297781282babe0701f6d9a9f8862ac591360a58b
     restart: unless-stopped
     environment:
       # Keep models loaded: a cold load on the Pi's CPU takes seconds per reply otherwise.
@@ -62,7 +62,7 @@ services:
   # voice: the Pi has no speaker yet. Pinned (multi-arch); jarvis-net only, no host port.
   # The deploy pulls the STT model the agent is assigned, as for ollama.
   speaches:
-    image: ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cpu
+    image: ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cpu@sha256:2163775b6df5e451a71200e8f675fed68dbd8ab184fc604453d549e486f22fd2
     restart: unless-stopped
     environment:
       # int8: the Systran models ship as float16, which the Pi's CPU can't run natively.

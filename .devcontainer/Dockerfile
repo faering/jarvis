@@ -2,7 +2,7 @@
 # Toolchains for the agent/API/UI code, tests, and CI.
 # NOTE: the on-device inference path (Hailo SDK, IMX500 camera, GPIO) is Pi-only
 # and is intentionally NOT installed here.
-FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
+FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04@sha256:d94c97dd9cacf183d0a6fd12a8e87b526e9e928307674ae9c94139139c0c6eae
 
 # Pinned to the latest stable at time of writing. Bump deliberately; keep in step
 # with the "toolchain latest-version policy" (backlog E1).

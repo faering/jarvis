@@ -88,7 +88,7 @@ jobs:
       # Default branch: the current deploy scripts and compatibility.json. The root-owned
       # jarvis-deploy-agent, jarvis-install-app and compose file on the Pi come from its
       # setup (docs/pi-setup.md), never from this job.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: require SSH secrets
         env:
@@ -123,7 +123,7 @@ jobs:
       # Tailscale secrets are set (a Pi with a public SSH endpoint). docs/pi-setup.md
       - name: join the tailnet
         if: env.TS_OAUTH_CLIENT_ID != ''
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.2.0 (pinned: runs with deploy secrets)
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
@@ -192,7 +192,7 @@ jobs:
           fi
 
       # The deployed tag's setup files, compared with what the Pi's setup last installed (#179).
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.tag }}
           path: release-src

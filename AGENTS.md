@@ -82,6 +82,9 @@ the day, take notes, manage the calendar, and act as a sparring partner for hobb
   commitizen lints messages only - it does **not** bump versions.
 - **Releases**: automated by **release-please** - see *Releases & commit conventions*.
 - Run CI locally with **`act`** (`scripts/ci-local.sh`) before pushing.
+- **Pin third-party code immutably:** actions and pre-commit hook repos by full commit SHA
+  with the version as a comment, images by multi-arch digest (`image:tag@sha256:...`); the
+  `pinned-*` hooks enforce it, Dependabot bumps it ([how](docs/development.md#tests-and-checks)).
 - **Write for people:** never use the middle dot (U+00B7), the em dash (U+2014) or the en
   dash (U+2013), in docs, UI, generated text, commit messages or anywhere else; use commas,
   "and", brackets, a list or a plain "-" (also for ranges: "1-4B"). The `no-middle-dot`
