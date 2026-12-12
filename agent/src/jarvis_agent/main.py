@@ -7,8 +7,8 @@ import logging
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
-from jarvis_agent import protocol
-from jarvis_agent.logs import kv, new_trace_id, traced
+from jarvis_agent import protocol, tracing
+from jarvis_agent.logs import current_trace_id, kv, traced
 from jarvis_agent.loop import (
     Command,
     LoopBusy,
@@ -63,10 +63,14 @@ async def ws(websocket: WebSocket) -> None:
             if message["type"] == "websocket.disconnect":
                 return
             text = message.get("text")
-            if text is None:
-                reply = protocol.error("bad_frame", "binary frames are not supported")
-            else:
-                reply = _handle(text, loop)
+            # Each request is a trace: a ``ws.request`` span, then the turn it starts.
+            with traced(), tracing.span("ws.request") as span:
+                if text is None:
+                    reply = protocol.error("bad_frame", "binary frames are not supported")
+                else:
+                    reply = _handle(text, loop)
+                if reply is not None:
+                    span.set(reply=reply.type)
             if reply is not None:
                 _post(outbox, reply)
     finally:
@@ -102,18 +106,19 @@ def _say(request: protocol.Envelope, loop: VoiceLoop | None) -> protocol.Envelop
         say = protocol.SayPayload.model_validate(request.payload)
     except ValidationError as exc:
         return protocol.error("bad_payload", str(exc.errors(include_url=False)), request.id)
-    # The request's trace: the voice loop logs "turn started" with it; a refusal logs it here.
-    with traced(new_trace_id()) as trace_id:
-        if loop is None:
-            log.warning("say refused: no voice loop", extra=kv(trace_id=trace_id))
-            message = "the voice loop is not running"
-            return protocol.error("unavailable", message, request.id, trace_id=trace_id)
-        try:
-            loop.say(say.text, deep=say.deep, trace_id=trace_id)
-        except LoopBusy:
-            log.warning("say refused: loop busy", extra=kv(trace_id=trace_id))
-            message = "too many requests are waiting; try again"
-            return protocol.error("busy", message, request.id, trace_id=trace_id)
+    # The request's trace (``ws``): the voice loop logs "turn started" with it; a refusal
+    # logs it here.
+    trace_id = current_trace_id()
+    if loop is None:
+        log.warning("say refused: no voice loop", extra=kv(trace_id=trace_id))
+        message = "the voice loop is not running"
+        return protocol.error("unavailable", message, request.id, trace_id=trace_id)
+    try:
+        loop.say(say.text, deep=say.deep, trace_id=trace_id)
+    except LoopBusy:
+        log.warning("say refused: loop busy", extra=kv(trace_id=trace_id))
+        message = "too many requests are waiting; try again"
+        return protocol.error("busy", message, request.id, trace_id=trace_id)
     return None
 
 

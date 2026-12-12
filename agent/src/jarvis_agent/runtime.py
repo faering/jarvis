@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI
 
-from jarvis_agent import logs
+from jarvis_agent import logs, tracing
 from jarvis_agent.backends import Backends, BackendSettings, build_backends
 from jarvis_agent.config import ConfigError, load_config
 from jarvis_agent.logs import LogSettings, kv
@@ -29,7 +29,7 @@ from jarvis_agent.store import State, StoreSettings, open_state
 from jarvis_agent.version import build_info
 
 log = logging.getLogger(__name__)
-LOG_ENV = ("JARVIS_LOG_DIR", "JARVIS_LOG_LEVEL")
+LOG_ENV = ("JARVIS_LOG_DIR", "JARVIS_LOG_LEVEL", "JARVIS_TRACING")
 
 
 def log_settings(environ: Mapping[str, str] | None = None) -> tuple[LogSettings, list[str]]:
@@ -49,6 +49,7 @@ def log_settings(environ: Mapping[str, str] | None = None) -> tuple[LogSettings,
 def start_logging(environ: Mapping[str, str] | None = None) -> Logging:
     settings, problems = log_settings(environ)
     installed = logs.configure(settings, version=build_info()["version"])
+    tracing.configure(enabled=settings.tracing)
     if problems:
         log.error(
             "invalid config, logging from env and defaults", extra=kv(problems="; ".join(problems))
@@ -59,6 +60,7 @@ def start_logging(environ: Mapping[str, str] | None = None) -> Logging:
             **{"service.version": build_info()["version"]},
             log_dir=settings.dir or "",
             log_level=settings.level,
+            tracing=settings.tracing,
         ),
     )
     return installed

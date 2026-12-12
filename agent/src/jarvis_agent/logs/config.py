@@ -12,7 +12,8 @@ def _level_name(value: str) -> str:
 class LogSettings(BaseModel):
     """``dir``: the log folder (None = stderr only). ``level``: the root level.
     ``levels``: per-logger overrides, keyed by the name in the line (``loop.voice``) or the
-    full logger name (``uvicorn.access``). ``daily_cap_mb``: the per-day file cap."""
+    full logger name (``uvicorn.access``). ``daily_cap_mb``: the per-day file cap.
+    ``tracing``: write turn spans (``jarvis_agent.tracing``) as ``span`` records."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -20,6 +21,7 @@ class LogSettings(BaseModel):
     level: str = "INFO"
     levels: dict[str, str] = {}
     daily_cap_mb: int = Field(default=500, gt=0)
+    tracing: bool = True
 
     @field_validator("dir")
     @classmethod

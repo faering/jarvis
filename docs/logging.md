@@ -89,6 +89,7 @@ wins over the file, and an empty env var counts as unset.
 | `level` | `JARVIS_LOG_LEVEL` | `INFO` (`DEBUG` in the `dev` profile) | Root level; OTel or Python names |
 | `levels` | | `{}` | Level per logger, by the name in the line |
 | `daily_cap_mb` | | `500` | Per-day file cap in MiB |
+| `tracing` | `JARVIS_TRACING` | `true` | Write turn spans (see [Tracing](#tracing)); `off` / `false` disables |
 
 ```toml
 [logging]
@@ -152,3 +153,32 @@ with `--local`); `--local` shows each timestamp in the system time zone with its
 (DST-aware; the files stay UTC, it changes only the display); `--turn`
 takes the 8-char id or the full trace id; `-n N` keeps the last N records; `--dir` defaults
 to `$JARVIS_LOG_DIR`, else `/var/log/jarvis`.
+
+## Tracing
+
+Answers "why was that answer slow?". Each voice turn and each WebSocket request is a trace
+(its `trace_id` is the turn's), with one span per stage, on the
+[OTel trace data model](https://opentelemetry.io/docs/specs/otel/trace/api/#span) but
+written by a small in-house helper ([ADR 0015](adr/0015-turn-tracing-spans-in-the-log.md)).
+A finished span is one `INFO` record of logger `span`, so it shares the log file, budget,
+retention and `--turn` filter, and is written off the hot path by the logging thread:
+
+```
+[2026-09-27 15:44:38.912Z] [INFO ] [agent] [span] [4bf92f35] llm  span_id=00f067aa0ba902b7 parent_id=53995c3f42cd8ad8 start=2026-09-27T15:44:38.402113Z duration_ms=509.8 status=ok provider=llm layer=cpu model=qwen2.5-1.5b first_token_ms=212.4 chars=48
+```
+
+- **Fields:** `span_id`, `parent_id` (none on a root), `start` (UTC, microseconds),
+  `duration_ms`, `status` (`ok`, `error` + `error.type`, `cancelled` on a barge-in), then
+  the span's own attributes. The line's timestamp is when the span ended.
+- **Spans:** `turn` (root: wake or utterance until Idle; `source`, `outcome`), `stt`,
+  `route`, `llm` (`provider`, `layer`, `model`, `first_token_ms`, `chars`), `heavy_llm`,
+  `tts` and `playback` per spoken chunk, `ws.request` per WebSocket frame. An offloaded
+  reply spoken later is a second `turn` root (`source=offloaded`) in the same trace.
+- **In code:** `with tracing.span("vad", frames=n) as s: ...; s.set(k=v)`;
+  `s.mark("first_token")` records `first_token_ms`. Parents nest through the context,
+  so asyncio tasks inherit them; work in another task takes `parent=tracing.current()`.
+  Outside a turn, or with tracing off, spans are free no-ops.
+- **Cost:** about 20 us per span on the hot path in the devcontainer (`python -m
+  jarvis_agent.tracing` measures it), under 0.3 ms for a turn's spans.
+- **Read a turn:** `jarvis-logs timeline 4bf92f35` prints its spans as a waterfall
+  (offset and duration in ms, children indented).

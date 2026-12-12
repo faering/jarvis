@@ -21,6 +21,11 @@ class OpenAILLM:
         self._client = client
         self._model = model
 
+    @property
+    def model(self) -> str:
+        """The model name, for spans and logs."""
+        return self._model
+
     async def chat(self, messages: list[ChatMessage]) -> str:
         body = {"model": self._model, "messages": messages}
         data = _json("llm", await _post("llm", self._client, "chat/completions", json=body))
@@ -54,6 +59,11 @@ class OpenAISTT:
         self._client = client
         self._model = model
 
+    @property
+    def model(self) -> str:
+        """The model name, for spans and logs."""
+        return self._model
+
     async def transcribe(self, audio: bytes, *, audio_format: str = "wav") -> str:
         files = {"file": (f"audio.{audio_format}", audio, f"audio/{audio_format}")}
         form = {"model": self._model, "response_format": "json"}
@@ -72,6 +82,11 @@ class OpenAITTS:
         self._client = client
         self._model = model
         self._voice = voice
+
+    @property
+    def model(self) -> str:
+        """The model name, for spans and logs."""
+        return self._model
 
     async def synthesize(self, text: str) -> bytes:
         body = {"model": self._model, "input": text, "response_format": "wav"}

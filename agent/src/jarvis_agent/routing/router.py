@@ -11,6 +11,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from jarvis_agent import tracing
 from jarvis_agent.backends import LLM, BackendError, Backends, ChatMessage, Vision
 from jarvis_agent.logs import kv
 from jarvis_agent.routing.layers import ComputeLayer, NoProviderError, Provider, pick
@@ -92,9 +93,12 @@ class Router:
         except NoProviderError:
             return await self._local(messages, Route.HEAVY, "heavy LLM not configured")
         assert provider.backend is not None  # pick() only returns available providers
+        model = str(getattr(provider.backend, "model", None) or type(provider.backend).__name__)
         try:
-            async with asyncio.timeout(self.heavy_timeout):
-                text = await provider.backend.chat(messages)
+            # Its parent is the turn that offloaded it (offload() runs in its context).
+            with tracing.span("heavy_llm", provider=provider.name, model=model):
+                async with asyncio.timeout(self.heavy_timeout):
+                    text = await provider.backend.chat(messages)
         except TimeoutError:
             reason = f"{provider.name} timed out after {self.heavy_timeout:g}s"
         except BackendError as exc:

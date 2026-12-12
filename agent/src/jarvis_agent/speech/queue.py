@@ -8,6 +8,9 @@ While one chunk plays, up to ``lookahead`` following chunks are synthesized ahea
 Every chunk carries its turn id. ``interrupt()`` marks all issued turns stale, drops their
 queued chunks, cancels in-flight synthesis/playback and calls ``sink.stop()``; both stages
 re-check staleness before acting, so an interrupted chunk never plays.
+
+Each chunk's synthesis and playback is a ``tts`` / ``playback`` span, a child of the span
+open where ``begin_turn`` was called (the turn's), so a turn's timeline shows its speech.
 """
 
 import asyncio
@@ -17,6 +20,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal, Self
 
+from jarvis_agent import tracing
 from jarvis_agent.backends.base import TTS
 from jarvis_agent.logs import kv
 from jarvis_agent.speech.segmenter import Segmenter
@@ -99,6 +103,7 @@ class SpeechQueue:
         self._done: dict[int, asyncio.Event] = {}  # issued, not yet finished/interrupted
         self._started: set[int] = set()
         self._failed_turns: set[int] = set()  # in flight, with a chunk that failed
+        self._spans: dict[int, tracing.SpanContext] = {}  # turn -> its spans' parent
 
         self._synth_op: asyncio.Task[bytes] | None = None
         self._play_op: asyncio.Task[None] | None = None
@@ -152,6 +157,8 @@ class SpeechQueue:
             self._emit("interrupted", turn)
             return turn
         self._open_turn = turn
+        if (parent := tracing.current()) is not None:
+            self._spans[turn] = parent
         self._segmenter = self._new_segmenter()
         self._done[turn] = asyncio.Event()
         return turn
@@ -195,6 +202,7 @@ class SpeechQueue:
         cut, self._done = self._done, {}
         self._started.clear()
         self._failed_turns.clear()
+        self._spans.clear()
         for turn, done in cut.items():
             done.set()
             self._emit("interrupted", turn)
@@ -250,9 +258,11 @@ class SpeechQueue:
             if chunk.text is None:
                 await self._ready.put(_Audio(chunk.turn, None))
                 continue
+            span = self._span("tts", chunk.turn, chars=len(chunk.text))
             self._synth_op = op = asyncio.ensure_future(self._tts.synthesize(chunk.text))
             wav = await _settle(op, "tts.synthesize")
             self._synth_op = None
+            _end(span, op)
             self._check(op, chunk.turn)
             if wav is not None and not self._stale(chunk.turn):
                 await self._ready.put(_Audio(chunk.turn, wav))
@@ -268,9 +278,11 @@ class SpeechQueue:
             if audio.turn not in self._started:
                 self._started.add(audio.turn)
                 self._emit("started", audio.turn)
+            span = self._span("playback", audio.turn, bytes=len(audio.wav))
             self._play_op = op = asyncio.ensure_future(self._sink.play(audio.wav))
             await _settle(op, "sink.play")
             self._play_op = None
+            _end(span, op)
             self._check(op, audio.turn)
 
     def _check(self, op: asyncio.Future[Any], turn: int) -> None:
@@ -281,8 +293,15 @@ class SpeechQueue:
         if turn in self._done:
             self._failed_turns.add(turn)
 
+    def _span(self, name: str, turn: int, **attributes: int) -> tracing.Span:
+        """A span in ``turn``'s trace (a no-op if it was begun outside one)."""
+        if (parent := self._spans.get(turn)) is None:
+            return tracing.NOOP
+        return tracing.start_span(name, parent=parent, turn=turn, **attributes)
+
     def _finish(self, turn: int) -> None:
         self._started.discard(turn)
+        self._spans.pop(turn, None)
         self._failed_turns.discard(turn)
         if done := self._done.pop(turn, None):
             done.set()
@@ -295,6 +314,15 @@ class SpeechQueue:
             self._on_event(SpeechEvent(kind, turn))
         except Exception:
             logger.exception("on_event callback failed")
+
+
+def _end(span: tracing.Span, op: asyncio.Future[Any]) -> None:
+    """End a chunk's span with how its operation went."""
+    if op.cancelled():
+        span.fail(asyncio.CancelledError())
+    elif (error := op.exception()) is not None:
+        span.fail(error)
+    span.end()
 
 
 async def _settle[T](op: Awaitable[T], what: str) -> T | None:

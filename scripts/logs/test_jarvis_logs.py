@@ -467,6 +467,76 @@ class Usage(TmpDir):
         self.assertTrue(re.search(r"0 B of 20\.0 GiB budget \(0\.0%\)", out))
 
 
+class Timeline(TmpDir):
+    """``jarvis-logs timeline``: a turn's span records as a waterfall."""
+
+    def span(self, ts, name, start, ms, span_id, parent="", turn="4bf92f35", extra=""):
+        attrs = f"span_id={span_id}" + (f" parent_id={parent}" if parent else "")
+        attrs += f" start={start} duration_ms={ms} {extra}".rstrip()
+        return line(ts, "INFO", "agent", "span", name, turn, attrs)
+
+    def test_waterfall_nests_children_by_start(self):
+        day = NOW.date().isoformat()
+        self.write(
+            f"jarvis-agent-{day}.log",
+            self.span(
+                f"{day} 10:00:00.400Z",
+                "stt",
+                f"{day}T10:00:00.100000Z",
+                "300.0",
+                "b" * 16,
+                "a" * 16,
+                extra="status=ok model=whisper",
+            ),
+            self.span(
+                f"{day} 10:00:00.900Z",
+                "llm",
+                f"{day}T10:00:00.450000Z",
+                "450.5",
+                "c" * 16,
+                "a" * 16,
+                extra="status=error error.type=BackendError",
+            ),
+            self.span(
+                f"{day} 10:00:01.000Z",
+                "turn",
+                f"{day}T10:00:00.000000Z",
+                "1000.0",
+                "a" * 16,
+                extra="status=ok outcome=done",
+            ),
+            self.span(
+                f"{day} 10:00:02.000Z",
+                "turn",
+                f"{day}T10:00:01.500000Z",
+                "10.0",
+                "d" * 16,
+                turn="00000000",
+            ),
+            line(f"{day} 10:00:00.500Z", "INFO", "agent", "loop.voice", "routed", "4bf92f35"),
+        )
+        rc, out = self.run_cli("timeline", "4bf92f35")
+        self.assertEqual(rc, 0)
+        lines = out.splitlines()
+        self.assertEqual(lines[0], f"turn 4bf92f35: 1000.0 ms from {day} 10:00:00.000Z")
+        rows = [ln.split() for ln in lines[2:]]
+        self.assertEqual(
+            [r[:3] for r in rows],
+            [
+                ["0.0", "1000.0", "turn"],
+                ["100.0", "300.0", "stt"],
+                ["450.0", "450.5", "llm"],
+            ],
+        )
+        self.assertIn("    stt  model=whisper", lines[3])  # nested; status ok not repeated
+        self.assertIn("status=error error.type=BackendError", lines[4])
+
+    def test_no_spans(self):
+        rc, out = self.run_cli("timeline", "4bf92f35")
+        self.assertEqual(rc, 0)
+        self.assertIn("no spans", out)
+
+
 if __name__ == "__main__":
     unittest.main()
 

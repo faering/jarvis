@@ -23,6 +23,9 @@ still completes (and ``done`` is still sent).
 Each turn runs under a trace id (docs/logging.md): started by a ``Wake`` (continued by its
 utterance) or an utterance, logged as ``turn started`` / ``turn finished`` and stamped on
 every event of the turn. An offloaded reply is spoken later under its original id.
+
+Each turn is also a ``turn`` span (``jarvis_agent.tracing``) with child spans for its
+stages (``stt``, ``route``, ``llm``; the speech queue adds ``tts`` and ``playback``).
 """
 
 import asyncio
@@ -35,7 +38,7 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any
 
-from jarvis_agent import commands
+from jarvis_agent import commands, tracing
 from jarvis_agent.backends import STT, BackendError, ChatMessage
 from jarvis_agent.logs import TRACE, kv, new_trace_id, reset_trace_id, set_trace_id
 from jarvis_agent.loop.events import (
@@ -100,10 +103,11 @@ class _Offloaded:
 
 @dataclass(frozen=True)
 class _Trace:
-    """The turn the actor is in: its trace id and when it started (monotonic)."""
+    """The turn the actor is in: its trace id, when it started (monotonic) and its span."""
 
     trace_id: str
     started: float
+    span: tracing.Span = tracing.NOOP
 
 
 @dataclass(frozen=True)
@@ -324,11 +328,19 @@ class VoiceLoop:
             reply, trace_id = self._ready.popleft()
             self._offloads -= 1
             text, degraded = (SORRY, True) if reply is None else (reply.text, reply.degraded)
-            turn, spoken = self._say_turn(text)  # queued behind speech still playing
             if self._trace is None and trace_id is not None:
                 # The loop is free: its turn resumes, and Speaking -> Idle finishes it.
-                self._trace = _Trace(trace_id, time.monotonic())
                 set_trace_id(trace_id)
+                resumed = tracing.start_span("turn", parent=None, source="offloaded")
+                tracing.activate(resumed)
+                self._trace = _Trace(trace_id, time.monotonic(), resumed)
+                turn, spoken = self._say_turn(text)  # queued behind speech still playing
+            else:  # its speech must not show up in the current turn's trace
+                token = tracing.activate(None)
+                try:
+                    turn, spoken = self._say_turn(text)
+                finally:
+                    tracing.reset(token)
             # Stamped with its own turn's id, not the one the loop may be in now.
             self._set(LoopState.SPEAKING, trace_id=trace_id)
             if reply is not None:
@@ -374,7 +386,9 @@ class VoiceLoop:
         # Route on the new utterance alone: a long conversation history must not push every
         # later turn onto the heavy route.
         user: list[ChatMessage] = [{"role": "user", "content": text}]
-        route = self._router.route(Task(user, deep=deep))
+        with tracing.span("route", deep=deep) as span:
+            route = self._router.route(Task(user, deep=deep))
+            span.set(route=route.value)
         log.debug("routed", extra=kv(route=route.value, deep=deep))
         if route is Route.HEAVY:
             messages = await self._context(budget=None)
@@ -402,28 +416,40 @@ class VoiceLoop:
             assert utterance.audio is not None  # guaranteed by Utterance
             started = time.monotonic()
             audio, audio_format = utterance.audio, utterance.audio_format
-            text = (await self._stt.transcribe(audio, audio_format=audio_format)).strip()
+            with tracing.span("stt", model=_model(self._stt)) as span:
+                text = (await self._stt.transcribe(audio, audio_format=audio_format)).strip()
+                span.set(chars=len(text))
             log.debug("transcribed", extra=kv(duration_ms=_ms_since(started), chars=len(text)))
         log.log(TRACE, "heard text", extra=kv(text=text))  # user text: TRACE only
         return text
 
     async def _stream(self, generation: int, messages: list[ChatMessage]) -> int:
         """Hot path: stream the local LLM into speech as it generates."""
-        llm = self._router.hot().backend
+        provider = self._router.hot()
+        llm = provider.backend
         assert llm is not None  # hot() only returns available providers
         turn, accepted = self._begin_turn()
         dropped = self._speech.dropped  # chunks the queue drops count as not spoken
         self._post(generation, StateChanged(LoopState.SPEAKING))
         parts: list[str] = []
         started = time.monotonic()
+        span = tracing.start_span(
+            "llm", provider=provider.name, layer=provider.layer, model=_model(llm)
+        )
         try:
             async for delta in llm.stream(messages):
                 if not parts:
+                    span.mark("first_token")
                     log.debug("first token", extra=kv(latency_ms=_ms_since(started)))
                 parts.append(delta)
                 self._speech.feed(turn, delta)
                 self._post(generation, ReplyText(delta=delta))
-        except BackendError:
+        except BaseException as exc:
+            span.fail(exc)
+            span.set(chars=len("".join(parts)))
+            span.end()
+            if not isinstance(exc, BackendError):
+                raise
             log.error("local LLM failed", exc_info=True, extra=kv(chars=len("".join(parts))))
             if not parts:  # nothing said yet: apologise, and don't remember the apology
                 self._speech.feed(turn, SORRY)
@@ -435,6 +461,8 @@ class VoiceLoop:
         self._speech.end_turn(turn)
         spoken = self._spoken(turn, accepted, dropped)
         text = "".join(parts)
+        span.set(chars=len(text))
+        span.end()  # a no-op if it failed above
         log.debug("reply streamed", extra=kv(duration_ms=_ms_since(started), chars=len(text)))
         log.log(TRACE, "reply text", extra=kv(text=text))
         await self._remember(text)  # best-effort: done is sent even if this fails
@@ -511,8 +539,10 @@ class VoiceLoop:
     def _begin(self, trace_id: str, source: str) -> None:
         """Start a turn's trace. The actor's context holds its id, so the turn task and
         offloaded work (created from it) log under it too."""
-        self._trace = _Trace(trace_id, time.monotonic())
         set_trace_id(trace_id)
+        span = tracing.start_span("turn", parent=None, source=source)
+        tracing.activate(span)
+        self._trace = _Trace(trace_id, time.monotonic(), span)
         log.info("turn started", extra=kv(trace_id=trace_id, source=source))
 
     def _finish(self, outcome: str) -> None:
@@ -520,8 +550,11 @@ class VoiceLoop:
             return
         duration_ms = _ms_since(self._trace.started)
         log.info("turn finished", extra=kv(duration_ms=duration_ms, outcome=outcome))
+        self._trace.span.set(outcome=outcome)
+        self._trace.span.end()
         self._trace = None
         set_trace_id(None)
+        tracing.activate(None)
 
     def _set(self, state: LoopState, *, trace_id: str | None = None, outcome: str = "done") -> None:
         """Change the state. Back to Idle ends the current turn's trace (``outcome``), after
@@ -540,6 +573,11 @@ class VoiceLoop:
                 listener(event)
             except Exception:
                 log.exception("listener failed")
+
+
+def _model(backend: object) -> str:
+    """The model a backend serves, for spans: its ``model``, else its class name."""
+    return str(getattr(backend, "model", None) or type(backend).__name__)
 
 
 def _ms_since(started: float) -> int:
