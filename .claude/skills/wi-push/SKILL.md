@@ -9,7 +9,7 @@ Pushes local mirror edits up to GitHub. MCP-first; see `_shared/issue-schema.md`
 [[reference-github-token-split]].
 
 ## Steps
-1. **Ensure labels** for the taxonomy (`type:*`, `prio:*`, `status:*`) exist. Missing ones
+1. **Ensure labels** for the taxonomy (`type:*`, `prio:*`) exist. Missing ones
    are created with `gh label create` (the `gh` classic token has `repo`). Label creation is
    the one routine op still on `gh`; everything else here is MCP.
 2. **Normalize before sending** - run `python3 .claude/skills/_shared/wi_text.py mirror`,
@@ -24,7 +24,8 @@ Pushes local mirror edits up to GitHub. MCP-first; see `_shared/issue-schema.md`
    through `wi_text.py check`. If entities show up, fix them with an update before moving
    on.
 6. **Board** - hand new and changed items to `board-sync` (add to Project #3 + set
-   Status / Item Type / Priority).
+   Status / Item Type / Priority). A changed `status` goes to the board's Status field
+   only (there are no status labels); closing is still the PR's job (Notes).
 7. **Bookkeeping** - update each pushed item's `baseSnapshot` and the top-level `syncedAt`.
    Never commit the mirror.
 

@@ -14,8 +14,9 @@ Reliable *sub-issues* are similarly gated. So on this repo we model:
 - **Hierarchy** via a `parent` field (the parent issue number) plus a task-list in the
   parent's body (`- [ ] #NN`), which GitHub renders as tracked progress. Native
   sub-issues are used opportunistically only if the account exposes the API.
+- **Status** via the Project's built-in **Status** field only (no label).
 - **Board / roadmap** via a user-level **GitHub Project (v2)** whose custom fields mirror
-  the labels (Type, Priority, Status, Iteration).
+  the labels (Item Type, Priority) and add Status, Sprint and dates.
 
 **Issues are the target; the Project is a view added on top.** `wi-push` creates/updates
 **repo issues** (the primitive that carries body, labels, comments, sub-issues, and
@@ -40,9 +41,17 @@ Bug (attaches under any of the above via `parent`, or stands alone)
 |-----------|--------|
 | Type      | `type:epic` `type:feature` `type:story` `type:task` `type:bug` |
 | Priority  | `prio:P0` `prio:P1` `prio:P2` `prio:P3` |
-| Status    | `status:backlog` `status:ready` `status:in-progress` `status:review` `status:done` |
 
-`status:*` labels mirror the Project's **Status** field; keep them in sync.
+## Status: the board only
+
+Status is the Project's **Status** field: **Todo**, **In Progress**, **Done**. New issues
+land in Todo (auto-add), `start-issue` sets In Progress, and the board's built-in workflows
+move an item to Done on close and back on reopen. There are no `status:*` labels.
+
+*Might revisit:* the labels (dropped 2026-12-12) made status visible in the Issues list,
+but nothing kept them in step with the board after an issue started, so they drifted
+(#174). Bringing them back needs an owner that syncs them on every board change (e.g. the
+workflow tried in closed PR #301), not skill steps.
 
 ## Issue fields
 
@@ -53,12 +62,12 @@ Every work item has:
 - **summary** - 1-3 sentences: what and why.
 - **acceptance criteria** - checklist of verifiable outcomes (`- [ ]`).
 - **priority** - `P0`-`P3`.
-- **status** - one of the statuses above.
+- **status** - the board's Status: `todo`, `in-progress` or `done`.
 - **parent** - parent issue number, or `null` for a top-level Epic.
 - **iteration** - sprint/iteration name, or `null`.
 - **milestone** - the goal it counts toward (native milestone titled by the goal, e.g. `Ears`),
   or `null` for epics that span several (see the `roadmap` skill).
-- **labels** - the resolved `type:*`/`prio:*`/`status:*` set plus any extras.
+- **labels** - the resolved `type:*`/`prio:*` set plus any extras.
 - **architecture decisions touched** - which CLAUDE.md decisions this item affects
   (language boundaries, compute-layer routing, Docker/Tauri split, CI/CD). Required so
   `plan-issue` can check work against the project brief.
@@ -134,13 +143,13 @@ Envelope:
   "summary": "…",
   "acceptanceCriteria": ["…"],
   "priority": "P1",                     // P0..P3
-  "status": "backlog",                  // backlog|ready|in-progress|review|done
+  "status": "todo",                     // board Status: todo|in-progress|done
   "parent": null,                       // parent's localId or GitHub number
   "iteration": null,
   "milestone": null,                    // outcome milestone title, or null (epics spanning several)
   "startDate": null,                    // YYYY-MM-DD, Project "Start date" (roadmap skill)
   "targetDate": null,                   // YYYY-MM-DD, Project "Target date"; actual date once closed
-  "labels": ["type:epic", "prio:P1", "status:backlog"],
+  "labels": ["type:epic", "prio:P1"],
   "archDecisions": ["…"],
 
   // Sync bookkeeping (see below)

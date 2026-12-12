@@ -51,6 +51,8 @@ The ubiquitous vocabulary of Jarvis. Use these terms precisely in code, issues, 
 - **Work item (WI)** - a unit of tracked work: Epic → Feature → Story → Task, or a Bug.
 - **Epic / Feature / Story / Task / Bug** - the Agile hierarchy; modeled via `type:*` labels.
 - **Parent** - the work item one level up; how hierarchy is recorded (labels can't nest).
+- **Status** - where a work item stands: the board's Status field (Todo, In Progress,
+  Done), never a label.
 - **Local mirror** - `github-issues.json`, the local copy of GitHub work items.
 - **baseSnapshot** - an item's last-synced content, used as the base for 3-way merge.
 - **3-way merge / conflict resolution** - reconciling local vs. remote against baseSnapshot;

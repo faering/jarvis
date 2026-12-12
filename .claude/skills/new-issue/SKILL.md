@@ -14,7 +14,7 @@ Creates a schema-compliant work item. MCP-first. Shape: `_shared/issue-schema.md
 
 ## Steps
 1. **De-dupe** - `search_issues` for an existing match first.
-2. Ensure the `type:*` / `prio:*` / `status:*` labels exist (`gh label create` if missing).
+2. Ensure the `type:*` / `prio:*` labels exist (`gh label create` if missing).
 3. `issue_write create` with `title`, the schema-rendered `body` (Summary / Acceptance
    criteria / Architecture decisions touched / Meta), `labels`, `milestone` (number), and
    `parent_issue_number` for the sub-issue link. Pass title and body as **raw text** (`&`, `->`), never
@@ -25,5 +25,5 @@ Creates a schema-compliant work item. MCP-first. Shape: `_shared/issue-schema.md
    is git-ignored - don't commit it).
 
 ## Notes
-- Default `status: backlog`; if you're starting the work now, use `start-issue` instead of
-  (or right after) filing.
+- New issues land in the board's **Todo** (no status labels); if you're starting the work
+  now, use `start-issue` instead of (or right after) filing.

@@ -31,8 +31,8 @@ GitHub MCP** (`mcp__github__*`), not `gh` (see [[reference-github-token-split]] 
    credential.https://github.com.helper '!gh auth git-credential'`.)
 4. **Move the board card to In Progress** - `projects_write update_project_item`
    (owner `faering`, project 3), resolving the item by `item_owner/item_repo/issue_number`:
-   `updated_field {"name":"Status","value":"In Progress"}`. Also flip the issue's
-   `status:*` label to `status:in-progress` via `issue_write update`.
+   `updated_field {"name":"Status","value":"In Progress"}`. That is the only status; there
+   are no `status:*` labels to set.
 5. **Self-assign** - `issue_write update` with `assignees: ["faering"]` (confirm the login
    with `get_me` if unsure).
 6. **Roadmap** - per the `roadmap` skill (rule 4): `Start date` = today, `Sprint` = current
