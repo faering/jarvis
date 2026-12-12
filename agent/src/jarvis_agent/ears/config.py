@@ -1,4 +1,5 @@
-"""The ``[listening]`` config section (ADR 0007): how the mic turn starts and ends.
+"""The ``[listening]`` and ``[wake_word]`` config sections (ADR 0007): how the mic turn
+starts and ends.
 
 ``end_silence_ms`` is the one to tune on the Pi: too short cuts a pause mid-sentence (a
 re-press continues the turn, #294), too long makes every reply wait.
@@ -29,3 +30,24 @@ class ListenSettings(BaseModel):
         if self.end_silence_ms / 1000 >= self.max_utterance_s:
             raise ValueError("end_silence_ms must be shorter than max_utterance_s")
         return self
+
+
+DEFAULT_WAKE_MODEL = "micro-hey-jarvis"
+
+
+class WakeWordSettings(BaseModel):
+    """The ``[wake_word]`` config section (#290). The model is the ``[models] wake_word``
+    assignment (the catalogue's ``wake_word`` role), ``DEFAULT_WAKE_MODEL`` if unassigned.
+
+    Off by default until false accepts, misses and CPU load are measured on the Pi
+    (docs/models.md "Wake word"); tap to talk works either way.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    enabled: bool = False
+    threshold: float | None = Field(None, gt=0, lt=1)
+    """Score above which the wake word counts; None = the model's own cutoff. Higher: fewer
+    false accepts, more misses."""
+    cooldown_s: float = Field(2.0, ge=0, le=30)
+    """After a detection, ignore the wake word this long (one "Jarvis" is one turn)."""

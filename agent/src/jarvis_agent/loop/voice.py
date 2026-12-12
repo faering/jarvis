@@ -280,7 +280,7 @@ class VoiceLoop:
                 if continued is not None:
                     self._begin(new_trace_id(), "continuation", continues=continued.trace_id)
                 else:
-                    self._begin(new_trace_id(), "wake_word")
+                    self._begin(message.trace_id or new_trace_id(), "wake_word")
                 self._set(LoopState.LISTENING)
             case Cancel():
                 if self._state is LoopState.LISTENING:

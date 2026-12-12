@@ -180,8 +180,10 @@ retention and `--turn` filter, and is written off the hot path by the logging th
   the span's own attributes. The line's timestamp is when the span ended.
 - **Spans:** `turn` (root: wake or utterance until Idle; `source`, `outcome`), `stt`,
   `route`, `llm` (`provider`, `layer`, `model`, `first_token_ms`, `chars`), `heavy_llm`,
-  `tts` and `playback` per spoken chunk, `ws.request` per WebSocket frame. An offloaded
-  reply spoken later is a second `turn` root (`source=offloaded`) in the same trace.
+  `tts` and `playback` per spoken chunk, `ws.request` per WebSocket frame, `wake` per wake
+  word detection (`model`, `score`, `threshold`, `started`; its turn continues the trace).
+  An offloaded reply spoken later is a second `turn` root (`source=offloaded`) in the same
+  trace.
 - **In code:** `with tracing.span("vad", frames=n) as s: ...; s.set(k=v)`;
   `s.mark("first_token")` records `first_token_ms`. Parents nest through the context,
   so asyncio tasks inherit them; work in another task takes `parent=tracing.current()`.

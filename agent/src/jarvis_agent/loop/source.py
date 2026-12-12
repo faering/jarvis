@@ -13,7 +13,10 @@ from typing import Protocol
 
 @dataclass(frozen=True)
 class Wake:
-    """Wake word or touch: start listening (a barge-in if Jarvis is speaking)."""
+    """Wake word or touch: start listening (a barge-in if Jarvis is speaking).
+    ``trace_id``: the trace the turn continues (the wake word's ``wake`` span), if any."""
+
+    trace_id: str | None = None
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,5 @@
 """The validated agent config: hardware, role backends, state store, capabilities, logging,
-listening.
+listening, wake word.
 
 Backends and store reuse ``BackendSettings`` / ``StoreSettings`` as-is, so the layered
 config feeds ``build_backends()`` and ``open_state()`` unchanged.
@@ -10,7 +10,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, PrivateAttr, field_validator
 
 from jarvis_agent.backends.config import BackendSettings
-from jarvis_agent.ears.config import ListenSettings
+from jarvis_agent.ears.config import DEFAULT_WAKE_MODEL, ListenSettings, WakeWordSettings
 from jarvis_agent.hardware import Toggle
 from jarvis_agent.logs.config import LogSettings
 from jarvis_agent.models import Role, RuntimeConfig, load_catalogue, resolve_backends
@@ -63,6 +63,7 @@ class JarvisConfig(BaseModel):
     capabilities: dict[str, CapabilityConfig] = {}
     logging: LogSettings = LogSettings()
     listening: ListenSettings = ListenSettings()
+    wake_word: WakeWordSettings = WakeWordSettings()
     # role -> catalogue model id (#56); runtime name -> where it is reached on this device
     models: dict[Role, str] = {}
     runtimes: dict[str, RuntimeConfig] = {}
@@ -100,6 +101,10 @@ class JarvisConfig(BaseModel):
                 self.models, self.runtimes, self.backends, load_catalogue()
             )
         return self._resolved
+
+    def wake_model(self) -> str:
+        """The catalogue id of the wake word model: ``[models] wake_word``, or the default."""
+        return self.models.get("wake_word", DEFAULT_WAKE_MODEL)
 
     def store_settings(self) -> StoreSettings:
         """For ``open_state()``."""

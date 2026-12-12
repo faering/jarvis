@@ -5,7 +5,8 @@
 ties it to the FastAPI app. With a log folder (``[logging] dir``), the log budget watcher
 runs too (``jarvis_agent.logs.watch``). Audio output defaults to
 ``NullSink``: the real speaker sink is Pi hardware. The mic (``MicSource``) is attached
-when the ``mic`` hardware is present; ``Runtime.start_listening()`` starts a turn.
+when the ``mic`` hardware is present; ``Runtime.start_listening()`` starts a turn. With
+``[wake_word] enabled``, the wake word detector shares the mic stream and calls it too.
 
 ``start_logging()`` configures logging from the ``[logging]`` config section; ``lifespan``
 calls it unless the entrypoint (``python -m jarvis_agent``) already did.
@@ -22,12 +23,14 @@ from fastapi import FastAPI
 from jarvis_agent import logs, tracing
 from jarvis_agent.backends import Backends, BackendSettings, build_backends
 from jarvis_agent.config import ConfigError, JarvisConfig, load_config
-from jarvis_agent.ears import ListenSettings, MicDevice, MicSource, SoundDeviceMic
+from jarvis_agent.ears import ListenSettings, MicDevice, MicSource, SharedMic, SoundDeviceMic
+from jarvis_agent.ears.wake import WakeEngine, WakeWordDetector, build_engine
 from jarvis_agent.hardware import detect
 from jarvis_agent.logs import LogSettings, kv
 from jarvis_agent.logs.setup import Logging
 from jarvis_agent.logs.watch import LogBudgetWatcher
 from jarvis_agent.loop import VoiceLoop
+from jarvis_agent.models import ModelEntry, load_catalogue
 from jarvis_agent.routing import Router, build_router
 from jarvis_agent.speech import AudioSink, NullSink, SpeechQueue
 from jarvis_agent.store import State, StoreSettings, open_state
@@ -81,11 +84,12 @@ class Runtime:
     _stack: AsyncExitStack
     mic: MicSource | None = None
     logs: LogBudgetWatcher | None = None
+    wake: WakeWordDetector | None = None
 
-    def start_listening(self) -> bool:
-        """Tap to talk (#288) and the wake word (#290): start a listening turn. False if
-        there is no mic or it is already listening."""
-        return self.mic.start_listening() if self.mic is not None else False
+    def start_listening(self, trace_id: str | None = None) -> bool:
+        """Tap to talk (#288) and the wake word (#290): start a listening turn (under
+        ``trace_id``, the wake word's). False if there is no mic or it is already listening."""
+        return self.mic.start_listening(trace_id) if self.mic is not None else False
 
     async def aclose(self) -> None:
         """Shut down in reverse start order: loop, offloaded work, speech, store, clients."""
@@ -132,22 +136,37 @@ async def start_runtime(
         )
         loop.start()
         stack.push_async_callback(loop.aclose)
-        source = _attach_mic(loop, mic, config)
+        source, stream = _attach_mic(loop, mic, config)
         if source is not None:
             stack.push_async_callback(source.aclose)
+        wake = _wake_word(config, source, stream)
+        if wake is not None:
+            stack.push_async_callback(wake.aclose)
         watcher = LogBudgetWatcher.from_settings(log_settings)
         if watcher is not None:
             watcher.start()
             stack.push_async_callback(watcher.aclose)
-        return Runtime(
-            backends, router, speech, state, loop, stack.pop_all(), mic=source, logs=watcher
+        runtime = Runtime(
+            backends,
+            router,
+            speech,
+            state,
+            loop,
+            stack.pop_all(),
+            mic=source,
+            logs=watcher,
+            wake=wake,
         )
+        if wake is not None:
+            wake.start(runtime.start_listening)  # the same entry as tap to talk
+        return runtime
 
 
 def _attach_mic(
     loop: VoiceLoop, device: MicDevice | None, config: JarvisConfig | None
-) -> MicSource | None:
-    """The mic as the loop's audio source. It is only opened once listening starts."""
+) -> tuple[MicSource | None, SharedMic | None]:
+    """The mic as the loop's audio source, and its shared capture stream (opened while a
+    turn or the wake word reads it)."""
     settings = config.listening if config is not None else None
     if device is None and config is not None:
         mic = detect({"mic": config.hardware.mic})["mic"]
@@ -155,10 +174,37 @@ def _attach_mic(
         if mic.present:
             device = SoundDeviceMic(config.listening.mic_device)
     if device is None:
-        return None
-    source = MicSource(device, settings)
+        return None, None
+    stream = SharedMic(device)
+    source = MicSource(stream, settings)
     loop.attach(source)
-    return source
+    return source, stream
+
+
+def wake_engine(entry: ModelEntry) -> WakeEngine:
+    """Load the wake word model (a seam: tests replace it with a fake engine)."""
+    return build_engine(entry)
+
+
+def _wake_word(
+    config: JarvisConfig | None, source: MicSource | None, stream: SharedMic | None
+) -> WakeWordDetector | None:
+    """The wake word detector, if ``[wake_word] enabled`` and there is a mic. A model that
+    can't be loaded is logged, not fatal: tap to talk works without it."""
+    if config is None or not config.wake_word.enabled:
+        return None
+    if source is None or stream is None:
+        log.warning("wake word enabled but there is no mic")
+        return None
+    model = config.wake_model()
+    try:
+        engine = wake_engine(load_catalogue().model[model])
+    except Exception:
+        log.error("cannot load the wake word model", extra=kv(model=model), exc_info=True)
+        return None
+    return WakeWordDetector(
+        stream, engine, config.wake_word, paused=lambda: source.listening, model=model
+    )
 
 
 @asynccontextmanager
