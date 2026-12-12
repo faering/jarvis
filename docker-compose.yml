@@ -49,7 +49,7 @@ services:
   # LLM server. qwen2.5:1.5b is also in the Hailo-10H model zoo, so dev and Pi run the same
   # model.
   ollama:
-    image: ollama/ollama:0.34.3
+    image: ollama/ollama:0.34.3@sha256:7ab595e4ead391f6818c7215297781282babe0701f6d9a9f8862ac591360a58b
     restart: unless-stopped
     networks: [jarvis-net]
     volumes:
@@ -71,7 +71,7 @@ services:
 
   # One-shot: pulls the dev LLM into the ollama volume (~1 GB on first run), then exits.
   ollama-pull:
-    image: ollama/ollama:0.34.3
+    image: ollama/ollama:0.34.3@sha256:7ab595e4ead391f6818c7215297781282babe0701f6d9a9f8862ac591360a58b
     depends_on:
       ollama:
         condition: service_healthy
@@ -85,7 +85,7 @@ services:
   # newest release, and the one these model IDs were checked against. For a GPU, use the
   # matching -cuda tag plus the deploy snippet shown on ollama.
   speaches:
-    image: ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cpu
+    image: ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cpu@sha256:2163775b6df5e451a71200e8f675fed68dbd8ab184fc604453d549e486f22fd2
     restart: unless-stopped
     networks: [jarvis-net]
     volumes:

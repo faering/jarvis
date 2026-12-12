@@ -28,6 +28,30 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+  # Everything third-party is pinned by SHA or digest (AGENTS.md Standards); these bump
+  # the pin and its version comment. The agent's base images ship in its image: fix.
+  - package-ecosystem: docker
+    directory: /agent
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      include: scope
+  - package-ecosystem: docker-compose
+    directories: [/, /deploy/pi]
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+  # Reads the `# frozen: vX.Y.Z` comment on each SHA-pinned rev.
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
   # Package ecosystems: security updates only (limit 0 turns off version updates).
   - package-ecosystem: uv
     directory: /agent

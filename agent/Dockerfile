@@ -1,8 +1,12 @@
 # Jarvis agent image. Built by docker-compose.yml (context: agent/).
 # Two stages: resolve the locked env with uv, then copy only the venv into a slim runtime.
 
-FROM python:3.14-slim AS build
-COPY --from=ghcr.io/astral-sh/uv:0.12.18 /uv /bin/uv
+# Base images are pinned by multi-arch digest (AGENTS.md Standards); Dependabot bumps them.
+# uv is a named stage, not `COPY --from=<image>`: Dependabot only updates FROM lines.
+FROM ghcr.io/astral-sh/uv:0.12.18@sha256:3adc3706091ce7c2fe595e669628caedd6d951551b92b258b7e7dbe06d9440bc AS uv
+
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS build
+COPY --from=uv /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
@@ -13,7 +17,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
-FROM python:3.14-slim
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
 # PortAudio for mic capture (sounddevice loads it at runtime; jarvis_agent.ears).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libportaudio2 \

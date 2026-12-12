@@ -32,6 +32,12 @@ IT_NETWORK=1 scripts/integration-test.sh                  # agent × app, in the
 pre-commit runs format and lint on commit, tests on push. How we work (commits, releases,
 PRs): [AGENTS.md](../AGENTS.md).
 
+**Pins:** actions, hook repos and images are pinned by commit SHA or digest, with the
+version as a comment (`@<sha> # v1.2.3`, `rev: <sha> # frozen: v1.2.3`, `image:tag@sha256:...`);
+the `pinned-*` hooks reject anything else. Dependabot bumps them weekly. To pin by hand:
+`pre-commit autoupdate --freeze` for hooks, `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`
+for an action, `docker buildx imagetools inspect <image:tag>` (the index `Digest:`) for an image.
+
 ## Secret scanning
 The repo is public, so a secret must never leave the machine. [Betterleaks](https://github.com/betterleaks/betterleaks)
 (pinned in `.pre-commit-config.yaml`, v1 stable line) checks every layer, the same way for a
@@ -48,7 +54,8 @@ human and an autonomous agent:
   **base** commit's copy, so an allowlist entry takes effect only once merged: put it in its
   own PR. Inline `betterleaks:allow` / `gitleaks:allow` markers are ignored everywhere.
 - **Full history, by hand:** `pre-commit run betterleaks-push --hook-stage pre-push --all-files`.
-- **Bumping:** set `rev` deliberately; v2 is a release candidate until it is final.
+- **Bumping:** Dependabot proposes new versions; take v2 only once it is final (it is a
+  release candidate).
 
 ### When a secret is found
 1. **Only staged or only committed locally (never pushed):** remove it from the files (load
