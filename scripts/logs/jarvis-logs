@@ -4,6 +4,7 @@
   jarvis-logs [--since 1h] [--turn ID] [--level WARN] [--component agent] [-n N] [-f] [--local]
   jarvis-logs prune [--max-age-days 90] [--budget 20G] [--dry-run]
   jarvis-logs usage [--budget 20G] [--daily-cap 500M] [--days N]
+  jarvis-logs timeline TURN
 
 Reads every jarvis-<component>-YYYY-MM-DD.log in --dir (default $JARVIS_LOG_DIR, else
 /var/log/jarvis) and merges them into one timeline; continuation lines stay with their
@@ -371,6 +372,54 @@ def usage_report(folder: Path, budget: int, daily_cap: int, days: int | None) ->
     return "\n".join(lines).rstrip("\n")
 
 
+# ---- timeline --------------------------------------------------------------------------------
+SPAN_KEYS = ("span_id", "parent_id", "start", "duration_ms", "status")
+
+
+def timeline(records: Iterable[Record]) -> str:
+    """A turn's spans (logger ``span``, docs/logging.md "Tracing") as an indented waterfall:
+    offset from the first span's start and duration, both in ms, children under parents."""
+    spans = []
+    for r in records:
+        if r.logger != "span" or "span_id" not in r.attrs or "start" not in r.attrs:
+            continue
+        try:
+            start = dt.datetime.fromisoformat(r.attrs["start"].replace("Z", "+00:00"))
+            duration = float(r.attrs.get("duration_ms", "0"))
+        except ValueError:
+            continue
+        spans.append((start, duration, r))
+    if not spans:
+        return "no spans for this turn (is tracing on? [logging] tracing, JARVIS_TRACING)"
+    spans.sort(key=lambda s: s[0])
+    origin = spans[0][0]
+    ids = {r.attrs["span_id"] for _, _, r in spans}
+    children: dict[str | None, list] = defaultdict(list)
+    for span in spans:
+        parent = span[2].attrs.get("parent_id")
+        children[parent if parent in ids else None].append(span)
+    end = max(s + dt.timedelta(milliseconds=d) for s, d, _ in spans)
+    total = (end - origin).total_seconds() * 1000
+    lines = [
+        f"turn {spans[0][2].turn}: {total:.1f} ms from {fmt_ts(origin)}",
+        f"{'offset ms':>10} {'duration':>9}  span",
+    ]
+
+    def walk(parent: str | None, depth: int) -> None:
+        for start, duration, r in children.get(parent, []):
+            offset = (start - origin).total_seconds() * 1000
+            extra = {k: v for k, v in r.attrs.items() if k not in SPAN_KEYS}
+            if r.attrs.get("status", "ok") != "ok":
+                extra = {"status": r.attrs["status"], **extra}
+            detail = " ".join(f"{k}={v}" for k, v in extra.items())
+            name = "  " * depth + r.message
+            lines.append(f"{offset:>10.1f} {duration:>9.1f}  {name}  {detail}".rstrip())
+            walk(r.attrs["span_id"], depth + 1)
+
+    walk(None, 0)
+    return "\n".join(lines)
+
+
 # ---- CLI -------------------------------------------------------------------------------------
 def turn_arg(value: str) -> str:
     v = value.lower()
@@ -417,6 +466,9 @@ def build_parser() -> argparse.ArgumentParser:
     us.add_argument("--budget", type=parse_size, default=BUDGET)
     us.add_argument("--daily-cap", type=parse_size, default=DAILY_CAP)
     us.add_argument("--days", type=int, help="only the last N days in the per-day table")
+    tl = sub.add_parser("timeline", help="one turn's spans as a waterfall (offsets, durations)")
+    tl.add_argument("--dir", type=Path, default=argparse.SUPPRESS)
+    tl.add_argument("trace", type=turn_arg, help="the turn: 8-char id or full trace id")
     return p
 
 
@@ -430,6 +482,9 @@ def main(argv=None, now: dt.datetime | None = None, out=None, tz: dt.tzinfo | No
         return 1 if failed else 0
     if args.cmd == "usage":
         print(usage_report(args.dir, args.budget, args.daily_cap, args.days), file=out)
+        return 0
+    if args.cmd == "timeline":
+        print(timeline(merged(log_files(args.dir), Filter(turn=args.trace))), file=out)
         return 0
 
     try:
