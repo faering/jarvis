@@ -17,6 +17,7 @@ its own screen.
 | Try or change its models | [Models](docs/models.md) |
 | Read its logs | [Logging](docs/logging.md) |
 | Know why it's built this way | [Decisions](docs/adr/README.md) |
+| See how a change travels from code to the Pi | [Delivery chain](docs/understand/delivery-chain.md) |
 
 ## What it is
 
