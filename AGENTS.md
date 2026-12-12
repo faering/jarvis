@@ -33,7 +33,10 @@ the day, take notes, manage the calendar, and act as a sparring partner for hobb
 
 ## Hardware & three-compute-layer routing
 - Raspberry Pi 5 (16GB) orchestrator; AI HAT+ 2 (Hailo-10H NPU, 40 TOPS, 8GB); AI Camera
-  (IMX500); USB mic + speaker; 4-5" touchscreen; 3D-printed enclosure.
+  (IMX500); USB mic + speaker; 4-5" touchscreen; 3D-printed enclosure. That's the
+  **target**; not all of it is owned yet (no camera, speaker or handheld screen) - see
+  [Hardware: target vs. owned](docs/architecture.md#hardware-target-vs-owned) before
+  planning hardware work.
 - **Routing across three layers:** IMX500 on-camera inference → Hailo NPU → Pi 5 CPU
   orchestrator.
 - The always-on voice loop uses small quantized models (1-4B class). Heavier tasks route

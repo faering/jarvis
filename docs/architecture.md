@@ -43,6 +43,23 @@ flowchart TB
   style APP fill:#F8FAFC,stroke:#16A34A,color:#14532D
 ```
 
+## Hardware: target vs. owned
+The diagram is the **target** handheld. What the device has today (2026-12) decides what each
+milestone can build; the hardware probe (ADR 0007) makes a missing part a disabled
+capability, not an error.
+
+| Part | Status | Milestone |
+|---|---|---|
+| Raspberry Pi 5 (16GB), AI HAT+ 2 (Hailo-10H) | owned, on the Pi | Jarvis 2: Ears |
+| USB microphone | owned | Jarvis 2: Ears |
+| Dev screen: official Raspberry Pi Monitor (HDMI) | owned, development only | - |
+| Handheld screen (under 7", touch), speaker, NVMe SSD (USB 3) | to choose (#279) | Jarvis 4: Mouth |
+| AI Camera (IMX500) | to buy, out of stock | Jarvis 5: Eyes |
+| Freenove FNK0115 (ESP32-S3, 5") | owned; no video input, so the wall display (#165), not the Pi's screen | - |
+
+The SSD stays on USB: the HAT takes the Pi 5's only PCIe lane. The HAT needs airflow, so
+the enclosure can't be sealed.
+
 ## Code layout
 Four layers: **hardware** (probed) → **backends** (model serving) → **capabilities**
 (user-facing abilities, each with a local or remote provider) → **tools** (MCP). Jarvis core
