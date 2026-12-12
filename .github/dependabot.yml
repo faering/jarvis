@@ -1,5 +1,6 @@
-# Dependabot version updates. pip (agent/), npm (frontend/), and cargo
-# (frontend/src-tauri/) are added when those packages are scaffolded.
+# Dependabot updates. The commit type decides releases (AGENTS.md): a runtime bump in
+# agent/ or frontend/ is `fix(deps)` and releases that component; dev, CI and tooling
+# bumps are `chore(deps)` / `chore(deps-dev)`, hidden and never released.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -7,7 +8,8 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: ci
+      prefix: chore
+      include: scope
     ignore:
       # Its tag IS the Rust version it installs (e.g. @1.98.1), and Rust is bumped
       # deliberately (AGENTS.md); Dependabot proposed a nonexistent 1.120.0 (#170).
@@ -18,9 +20,38 @@ updates:
       interval: weekly
     commit-message:
       prefix: chore
+      include: scope
   - package-ecosystem: docker
     directory: /.devcontainer
     schedule:
       interval: weekly
     commit-message:
       prefix: chore
+      include: scope
+  # Package ecosystems: security updates only (limit 0 turns off version updates).
+  - package-ecosystem: uv
+    directory: /agent
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+  - package-ecosystem: cargo
+    directory: /frontend/src-tauri
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: fix
+      include: scope
