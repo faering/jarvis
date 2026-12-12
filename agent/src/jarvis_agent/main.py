@@ -167,7 +167,7 @@ def _event(event: LoopEvent) -> protocol.Envelope:
 
 
 def _alert(alert: Alert) -> protocol.Envelope:
-    return protocol.alert(alert.code, alert.message)
+    return protocol.alert(alert.code, alert.message, active=alert.active)
 
 
 def _post(outbox: asyncio.Queue[protocol.Envelope], envelope: protocol.Envelope) -> None:

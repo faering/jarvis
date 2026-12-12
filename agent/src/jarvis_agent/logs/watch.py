@@ -2,9 +2,10 @@
 
 Every ``interval_s`` it measures the log folder against its budget and each component's
 file for today (UTC) against the daily cap. At ``alert_pct`` of either it logs one WARN and
-tells its subscribers (the WebSocket clients); that budget alerts again only after its usage
-has dropped below ``clear_pct``. The folder is read in a worker thread, so the event loop
-(and the voice loop on it) never waits on the disk.
+tells its subscribers (the WebSocket clients); once its usage has dropped below
+``clear_pct`` it tells them the alert is over (``active=False``), and that budget can alert
+again. The folder is read in a worker thread, so the event loop (and the voice loop on it)
+never waits on the disk.
 """
 
 import asyncio
@@ -13,7 +14,7 @@ import logging
 import os
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -44,11 +45,13 @@ class Usage:
 
 @dataclass(frozen=True)
 class Alert:
-    """What Jarvis tells the user; ``code`` and ``message`` go to the app as-is."""
+    """What Jarvis tells the user; ``code``, ``message`` and ``active`` go to the app as-is.
+    ``active=False`` ends the alert with the same code and message (the app drops its banner)."""
 
     code: str
     message: str
     scope: str
+    active: bool = True
 
 
 type Listener = Callable[[Alert], None]
@@ -134,7 +137,8 @@ class LogBudgetWatcher:
         return lambda: self._listeners.remove(listener)
 
     async def check(self) -> list[Alert]:
-        """One measurement; returns (and publishes) the alerts it raised."""
+        """One measurement; returns (and publishes) what changed: the alerts it raised, and
+        the ones that ended, with ``active=False``."""
         today = self._clock().astimezone(UTC).strftime("%Y-%m-%d")
         try:
             usages = await asyncio.to_thread(
@@ -150,17 +154,17 @@ class LogBudgetWatcher:
             return []
         self._failing = False
         seen = {u.scope for u in usages}
-        for scope in [s for s in self._active if s not in seen]:
-            del self._active[scope]  # a component with no file today is at 0%
-        raised = []
+        changed = [  # a component with no file today is at 0%
+            self._clear(scope) for scope in [s for s in self._active if s not in seen]
+        ]
         for usage in usages:
             if usage.scope in self._active:
                 if usage.pct < self.clear_pct:
-                    del self._active[usage.scope]
+                    changed.append(self._clear(usage.scope))
             elif usage.pct >= self.alert_pct:
                 alert = _alert(usage)
                 self._active[usage.scope] = alert
-                raised.append(alert)
+                changed.append(alert)
                 log.warning(
                     "log budget at %d%%",
                     int(self.alert_pct),
@@ -171,10 +175,14 @@ class LogBudgetWatcher:
                         pct=round(usage.pct, 1),
                     ),
                 )
-        for alert in raised:
+        for alert in changed:
             for listener in list(self._listeners):
                 listener(alert)
-        return raised
+        return changed
+
+    def _clear(self, scope: str) -> Alert:
+        log.info("log budget below %d%%", int(self.clear_pct), extra=kv(scope=scope))
+        return replace(self._active.pop(scope), active=False)
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name="log-budget-watcher")

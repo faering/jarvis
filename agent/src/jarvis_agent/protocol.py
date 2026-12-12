@@ -16,8 +16,9 @@ Message types (payloads):
   on after ``done``, so a later failure is only logged).
   ``command`` {name}: ask the app to run a command from the schema's closed list
   (ADR 0013); for now only after a fixed phrase (``jarvis_agent.commands``, #223).
-  ``alert`` {code, message}: something the user should know, shown as a banner; sent when
-  raised and to each client that connects while it is active (#150).
+  ``alert`` {code, message, active?}: something the user should know, shown as a banner;
+  sent when raised and to each client that connects while it is active (#150), and once
+  more with ``active: false`` (same code and message) when it is over (#299).
 - client -> agent: ``ping``; ``say`` {text, deep?} (a text utterance for the voice loop);
   ``listen`` {} (tap to talk: start listening like the wake word, VAD ends the turn;
   ADR 0014).
@@ -134,6 +135,10 @@ def command(name: str, *, trace_id: str | None = None) -> Envelope:
     return Envelope(v=PROTOCOL_VERSION, type="command", payload=_traced({"name": name}, trace_id))
 
 
-def alert(code: str, message: str) -> Envelope:
-    """Tell the user something outside a turn, e.g. ``log_budget`` (#150)."""
-    return Envelope(v=PROTOCOL_VERSION, type="alert", payload={"code": code, "message": message})
+def alert(code: str, message: str, *, active: bool = True) -> Envelope:
+    """Tell the user something outside a turn, e.g. ``log_budget`` (#150); ``active=False``
+    ends the alert with this code and message (#299). ``active`` is omitted while true."""
+    payload: dict[str, Any] = {"code": code, "message": message}
+    if not active:
+        payload["active"] = False
+    return Envelope(v=PROTOCOL_VERSION, type="alert", payload=payload)

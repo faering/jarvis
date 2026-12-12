@@ -59,7 +59,7 @@ refused or dropped it, or its TTS/playback had already failed, so it was shown b
 `state`. The agent may also send `command` {name} (ADR 0013), for now only
 after a fixed phrase such as "minimize", and `alert` {code, message} outside a turn (the
 log budget, [logging.md](logging.md#files-and-budget)); a new client also gets the alerts
-still active.
+still active, and `alert` {code, message, active: false} ends one.
 
 ## Speech output
 `jarvis_agent.speech.SpeechQueue` implements Speaking.

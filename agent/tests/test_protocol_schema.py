@@ -145,6 +145,7 @@ def test_schema_examples_are_valid_envelopes(kind: str, example: dict[str, Any])
         ("state", {"state": "idle", "trace_id": "4BF92F35"}),
         ("alert", {"code": "log_budget"}),
         ("alert", {"code": "log_budget", "message": ""}),
+        ("alert", {"code": "log_budget", "message": "Hi.", "active": "no"}),
     ],
 )
 def test_schema_rejects_bad_payloads(kind: str, payload: dict[str, Any]) -> None:
@@ -163,9 +164,19 @@ def test_schema_rejects_bad_payloads(kind: str, payload: dict[str, Any]) -> None
         protocol.reply(delta="Hel", done=False, degraded=False, trace_id=TRACE_ID),
         protocol.reply(text="Hello!", done=True, degraded=False, trace_id=TRACE_ID),
         protocol.alert("log_budget", "Logs are at 80% of their 20 GiB budget."),
+        protocol.alert("log_budget", "Logs are at 80% of their 20 GiB budget.", active=False),
     ],
-    ids=lambda frame: frame.type + ("+trace" if "trace_id" in frame.payload else ""),
+    ids=lambda frame: (
+        frame.type
+        + ("+trace" if "trace_id" in frame.payload else "")
+        + ("+inactive" if frame.payload.get("active") is False else "")
+    ),
 )
 def test_agent_frames_match_schema(frame: Envelope) -> None:
     assert _conforms(frame.payload, DEFS[frame.type])
     assert frame.model_dump().keys() == SCHEMA["properties"].keys()
+
+
+def test_alert_omits_active_while_on() -> None:
+    assert protocol.alert("c", "m").payload == {"code": "c", "message": "m"}
+    assert protocol.alert("c", "m", active=False).payload["active"] is False
