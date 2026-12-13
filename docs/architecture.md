@@ -53,7 +53,7 @@ capability, not an error.
 | Raspberry Pi 5 (16GB), AI HAT+ 2 (Hailo-10H) | owned, on the Pi | Ears |
 | USB microphone | owned | Ears |
 | Dev screen: official Raspberry Pi Monitor (HDMI) | owned, development only | - |
-| Handheld screen (under 7", touch), speaker, NVMe SSD (USB 3) | proposed, to buy ([ADR 0017](adr/0017-handheld-hardware.md)) | Mouth |
+| Handheld screen (under 7", touch), speaker, NVMe SSD (USB 3) | proposed, to buy ([ADR 0018](adr/0018-handheld-hardware.md)) | Mouth |
 | AI Camera (IMX500) | to buy, out of stock | Eyes |
 | Freenove FNK0115 (ESP32-S3, 5") | owned; no video input, so the wall display (#165), not the Pi's screen | - |
 

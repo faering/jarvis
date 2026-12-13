@@ -1,4 +1,4 @@
-# 0017. Handheld hardware: 5" DSI screen, I2S amp, NVMe on USB, battery from below
+# 0018. Handheld hardware: 5" DSI screen, I2S amp, NVMe on USB, battery from below
 Status: Proposed (proposed by the agent on #279; buying is the user's decision). Date: 2026-12-13.
 
 ## Context

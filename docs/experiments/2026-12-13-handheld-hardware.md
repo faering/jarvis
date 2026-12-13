@@ -1,7 +1,7 @@
 # Handheld hardware: screen, speaker, SSD, power and enclosure (#279)
 
 Desk research only, nothing bought or measured. Prices and stock as seen on 2026-12-13
-(1 EUR is about 7.46 DKK). The pick and its reasons are [ADR 0017](../adr/0017-handheld-hardware.md).
+(1 EUR is about 7.46 DKK). The pick and its reasons are [ADR 0018](../adr/0018-handheld-hardware.md).
 
 **Fixed:** Pi 5 (16GB) with the AI HAT+ 2 on its 16 mm stacking header and the PCIe FFC,
 the USB mic, the AI Camera (IMX500, CSI, bought later), a Bambu Lab P2S printed enclosure.
