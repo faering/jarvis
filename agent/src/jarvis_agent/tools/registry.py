@@ -6,6 +6,11 @@ handler. ``ToolRegistry.run()`` executes one call and never raises for the tool'
 an unknown tool, bad arguments, a refusal, a timeout or a failure becomes a short error
 text the model reads in the next round. Each call is a ``tool`` span and one log line.
 
+A tool may need capabilities (``requires``, ADR 0007): ``ToolRegistry.only()`` keeps the
+tools whose capabilities resolved at startup (#74). It may also depend on the moment
+(``available``, e.g. an app that announced its screens) and offer per-turn choices for a
+parameter (``choices``, sent as a JSON schema ``enum``); ``specs(context)`` applies both.
+
 Handlers must be async and must not block: they run in the voice loop's turn task, under a
 timeout. Their output is untrusted data (#69): it only ever goes back to the model as a
 ``tool`` message, cut to ``max_result_chars``, never into the system prompt.
@@ -15,7 +20,7 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -26,6 +31,7 @@ from jarvis_agent import tracing
 from jarvis_agent.backends import ToolCall
 from jarvis_agent.commands import AppCommand
 from jarvis_agent.logs import TRACE, kv
+from jarvis_agent.screens import Screens
 
 log = logging.getLogger(__name__)
 
@@ -40,19 +46,29 @@ def _local_now() -> datetime:
     return datetime.now().astimezone()
 
 
+def _no_command(command: AppCommand, **args: str) -> None:
+    del command, args
+
+
 @dataclass(frozen=True)
 class ToolContext:
     """What a handler may use besides its arguments. ``send_command`` asks the app to run
-    one command from the closed list (ADR 0013): the gate stays the app's."""
+    one command from the closed list (ADR 0013), with its arguments (``screen=`` for
+    ``presence.show``): the gate stays the app's. ``screens``: what the connected app
+    announced (#144), None before any did."""
 
-    send_command: Callable[[AppCommand], None] = lambda _: None
+    send_command: Callable[..., None] = _no_command
     now: Callable[[], datetime] = _local_now
+    screens: Screens | None = None
 
 
 @dataclass(frozen=True)
 class Tool[P: BaseModel]:
     """``sensitive``: needs the user's confirmation before it runs (refused until that flow
-    exists). ``timeout_s``: None = the registry's default."""
+    exists). ``timeout_s``: None = the registry's default. ``requires``: capability names
+    (ADR 0007) that must be enabled for it to be offered at all. ``available``: whether it
+    is offered this turn (None = always). ``choices``: per-turn allowed values of some
+    parameters, by name, sent as an ``enum``."""
 
     name: str
     description: str
@@ -60,19 +76,32 @@ class Tool[P: BaseModel]:
     handler: Callable[[P, ToolContext], Awaitable[str]]
     sensitive: bool = False
     timeout_s: float | None = None
+    requires: tuple[str, ...] = ()
+    available: Callable[[ToolContext], bool] | None = None
+    choices: Callable[[ToolContext], Mapping[str, Sequence[str]]] | None = None
 
     def __post_init__(self) -> None:
         if not NAME.match(self.name):
             raise ValueError(f"tool name {self.name!r} must match {NAME.pattern}")
 
-    def spec(self) -> dict[str, Any]:
-        """The entry for the request's ``tools`` list."""
+    def spec(self, context: ToolContext | None = None) -> dict[str, Any]:
+        """The entry for the request's ``tools`` list; with ``context``, ``choices`` become
+        each parameter's ``enum``."""
+        parameters = _schema(self.params)
+        if context is not None and self.choices is not None:
+            properties = parameters.get("properties", {})
+            for name, values in self.choices(context).items():
+                if name in properties:
+                    properties[name] = {**properties[name], "enum": list(values)}
         function = {
             "name": self.name,
             "description": self.description,
-            "parameters": _schema(self.params),
+            "parameters": parameters,
         }
         return {"type": "function", "function": function}
+
+    def offered(self, context: ToolContext) -> bool:
+        return self.available is None or self.available(context)
 
     def parse(self, arguments: str) -> P:
         """The model's JSON arguments, validated (``ValidationError`` if they don't fit)."""
@@ -114,8 +143,22 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return sorted(self.tools)
 
-    def specs(self) -> list[dict[str, Any]]:
-        return [tool.spec() for tool in self.tools.values()]
+    def specs(self, context: ToolContext | None = None) -> list[dict[str, Any]]:
+        """Every tool's spec; with ``context``, only those offered now, with their choices."""
+        if context is None:
+            return [tool.spec() for tool in self.tools.values()]
+        return [tool.spec(context) for tool in self.tools.values() if tool.offered(context)]
+
+    def only(self, capabilities: Collection[str]) -> ToolRegistry:
+        """The tools whose ``requires`` are all in ``capabilities`` (the enabled ones, #74);
+        the dropped ones are logged."""
+        kept = ToolRegistry(timeout_s=self.timeout_s, max_result_chars=self.max_result_chars)
+        for tool in self.tools.values():
+            if missing := [c for c in tool.requires if c not in capabilities]:
+                log.info("tool not offered", extra=kv(tool=tool.name, missing=",".join(missing)))
+            else:
+                kept.register(tool)
+        return kept
 
     async def run(self, call: ToolCall, context: ToolContext) -> ToolResult:
         """Run one call; every failure comes back as an error result for the model."""
@@ -135,6 +178,8 @@ class ToolRegistry:
         if tool is None:
             known = ", ".join(self.names) or "none"
             return ToolResult(call, f"error: no tool {call.name!r} (tools: {known})", "unknown")
+        if not tool.offered(context):
+            return ToolResult(call, f"error: {call.name} isn't available right now", "unknown")
         try:
             params = tool.parse(call.arguments)
         except ValidationError as exc:
