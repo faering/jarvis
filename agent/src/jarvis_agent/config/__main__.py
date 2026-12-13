@@ -1,4 +1,5 @@
-"""``python -m jarvis_agent.config``: print the resolved config and what Jarvis can do.
+"""``python -m jarvis_agent.config``: print the resolved config, what Jarvis can do and its
+self-description for the LLM (#74).
 
 Reads the same layers as startup (profile, ``JARVIS_CONFIG``, env), probes the hardware and
 resolves the capabilities. Secrets are masked. Exits 1 on invalid config.
@@ -10,7 +11,7 @@ import sys
 from collections.abc import Mapping
 from typing import TextIO
 
-from jarvis_agent.capabilities import Available, resolve
+from jarvis_agent.capabilities import Available, describe, resolve
 from jarvis_agent.config.loader import ConfigError, load_config
 from jarvis_agent.hardware import Probe, detect
 
@@ -41,6 +42,9 @@ def main(
     for name, off in report.disabled.items():
         flag = "REQUIRED " if off.required else ""
         print(f"  {name:<16} {'disabled':<9} {flag}{off.reason}", file=out)
+    description = describe(report)
+    print(f"\nSelf-description for the LLM ({len(description)} chars)", file=out)
+    print(f"  {description}", file=out)
     return 0
 
 

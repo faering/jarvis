@@ -1,5 +1,10 @@
 """The LLM's self-description from the resolved capabilities (#74)."""
 
+import pytest
+from fastapi.testclient import TestClient
+from test_runtime import agent_env  # noqa: F401 (a fixture)
+
+import jarvis_agent.tools.builtin as builtin
 from jarvis_agent.capabilities import (
     BUILTIN,
     Available,
@@ -12,6 +17,11 @@ from jarvis_agent.capabilities import (
 )
 from jarvis_agent.config import CapabilityConfig, load_config
 from jarvis_agent.hardware import HARDWARE, HardwareStatus
+from jarvis_agent.loop.voice import DEFAULT_SYSTEM_PROMPT
+from jarvis_agent.main import app
+from jarvis_agent.runtime import Runtime, _tools, system_prompt
+from jarvis_agent.tools import Tool
+from jarvis_agent.tools.builtin import NoParams, current_time
 
 # The description goes into every hot prompt: about 4 characters per token (qwen2.5
 # measured 69 tokens for 287 characters), so this is roughly a 100 token ceiling.
@@ -72,3 +82,33 @@ def test_issue_draft_for_an_unmet_capability() -> None:
     assert "Jarvis can't see on this device: no camera, no AI accelerator." in draft.body
     assert "- `hardware:imx500`" in draft.body
     assert draft.labels == ("type:feature",)
+
+
+# ---- startup wiring ----------------------------------------------------------------------
+
+
+def test_the_system_prompt_carries_the_self_description() -> None:
+    assert system_prompt(None) == DEFAULT_SYSTEM_PROMPT
+    assert system_prompt(report()) == f"{DEFAULT_SYSTEM_PROMPT} {describe(report())}"
+
+
+def test_the_runtime_offers_only_tools_whose_capabilities_are_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    look = Tool("look", "Look through the camera.", NoParams, current_time, requires=("vision",))
+    monkeypatch.setattr(builtin, "BUILTIN", (*builtin.BUILTIN, look))
+    config = load_config({"JARVIS_TOOLS": "on"})
+    without = _tools(config, report())
+    assert without is not None and "look" not in without.names
+    assert "current_time" in without.names
+    with_camera = _tools(config, report("imx500"))
+    assert with_camera is not None and "look" in with_camera.names
+
+
+@pytest.mark.usefixtures("agent_env")
+def test_startup_resolves_the_capabilities() -> None:
+    with TestClient(app):
+        runtime: Runtime = app.state.runtime
+        assert runtime.capabilities is not None
+        assert "voice" in runtime.capabilities.disabled  # JARVIS_HW_MIC=off
+        assert "listen and talk back (no microphone" in runtime.loop._system_prompt
