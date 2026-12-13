@@ -54,7 +54,9 @@ flowchart LR
 - **Integration test** (`integration` job in `ci-ok`; `scripts/integration-test.sh`, add
   `IT_NETWORK=1` in the devcontainer): the app's real `AgentClient` against the agent
   container, plus each side against the other's latest release (agent: GHCR image, else
-  built from its tag).
+  built from its tag). It includes a voice turn (#291): `listen`, the agent's WAV fixture as
+  its mic through the real VAD, mock STT and LLM, then `state: listening`, the `transcript`
+  and the `reply` on the client (about 3 s); skipped for an agent or client from before it.
 - **Deploy** (`deploy.yml`) runs after the artifacts, or by hand for one component + version.
   It rolls out only that component, and refuses a pair that fails
   [COMPATIBILITY.md](../COMPATIBILITY.md). The agent must turn healthy and report the

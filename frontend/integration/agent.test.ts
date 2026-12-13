@@ -9,6 +9,8 @@
  *   AGENT_EXPECT_INCOMPATIBLE=1  the pair speaks different protocols: assert the client
  *                                stops at `incompatible` instead of the happy path
  *   AGENT_CLIENT_MODULE          optional: path to another client.ts (e.g. a released app's)
+ *   AGENT_EXPECT_VOICE=1         the agent's mic is the voice-turn WAV fixture and its
+ *                                backends are mocks: run a voice turn (#291)
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +20,7 @@ import type * as ClientModule from "../src/agent/client.ts";
 const url = process.env.AGENT_WS_URL;
 const expectVersion = process.env.AGENT_EXPECT_VERSION || null;
 const expectIncompatible = process.env.AGENT_EXPECT_INCOMPATIBLE === "1";
+const expectVoice = process.env.AGENT_EXPECT_VOICE === "1";
 const clientModule = process.env.AGENT_CLIENT_MODULE
   ? path.resolve(process.env.AGENT_CLIENT_MODULE)
   : fileURLToPath(new URL("../src/agent/client.ts", import.meta.url));
@@ -213,6 +216,59 @@ describe.runIf(Boolean(url) && !expectIncompatible)(
         payload: {},
       });
     });
+  },
+);
+
+describe.runIf(Boolean(url) && !expectIncompatible && expectVoice)(
+  "a voice turn (WAV fixture as the agent's mic, mock STT)",
+  () => {
+    it("listen: state listening, then the transcript and the reply", async ({
+      skip,
+    }) => {
+      const { client } = spyClient();
+      // A released client from before tap to talk (ADR 0014) cannot start a turn.
+      const voice = client as Partial<Pick<Client, "listen" | "onTurnFrame">>;
+      skip(
+        typeof voice.listen !== "function" ||
+          typeof voice.onTurnFrame !== "function",
+        "this client has no listen()",
+      );
+      const frames: Frame[] = [];
+      // The fixture is about 2 s of audio, paced like a mic, plus the end-of-turn silence.
+      const done = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+          () =>
+            reject(new Error(`no reply; frames: ${JSON.stringify(frames)}`)),
+          12_000,
+        );
+        client.onTurnFrame((frame) => {
+          frames.push(frame as Frame);
+          if (frame.type !== "reply" || frame.payload.done !== true) return;
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+      client.start();
+      await waitFor(client, (s) => s.state === "open");
+      expect(client.listen()).toBe(true);
+      await done;
+
+      expect(frames.filter((f) => f.type === "error")).toEqual([]);
+      const index = (type: string, match: (f: Frame) => boolean = () => true) =>
+        frames.findIndex((f) => f.type === type && match(f));
+      const listening = index("state", (f) => f.payload.state === "listening");
+      const transcript = index("transcript");
+      const reply = index("reply", (f) => f.payload.done === true);
+      expect(listening).toBeGreaterThanOrEqual(0);
+      expect(transcript).toBeGreaterThan(listening);
+      expect(reply).toBeGreaterThan(transcript);
+      const text = frames[transcript]!.payload.text;
+      expect(text).toEqual(expect.stringMatching(/\S/));
+      // The mock LLM echoes the user's words, so the reply proves the transcript was routed.
+      expect(frames[reply]!.payload.text).toEqual(
+        expect.stringContaining(text as string),
+      );
+    }, 20_000);
   },
 );
 

@@ -8,6 +8,9 @@
 # protocols differ must stop cleanly at the client's `incompatible` state instead.
 # IT_RELEASED_PAIR=1 runs only IT_AGENT_REF's published image x IT_APP_REF's client: a
 # Jarvis release's pinned set (#162). There an unpullable image fails instead of building.
+# Voice turn (#291): every agent runs on mock backends with its own tree's WAV fixture
+# copied in as the mic (JARVIS_MIC_DEVICE=wav:...); an agent from before that fixture, or a
+# client without listen(), skips the voice test.
 #
 # Usage:  scripts/integration-test.sh
 # Env:    IT_NETWORK=1   reach the agent over jarvis-net by container name (devcontainer)
@@ -23,6 +26,11 @@ compose=(docker compose -f "$root/docker-compose.yml" -p jarvis-it)
 released=jarvis-it-released-agent
 registry="${IT_AGENT_IMAGE:-ghcr.io/faering/jarvis-agent}"
 work="$(mktemp -d)"
+voice_fixture=agent/tests/fixtures/voice-turn.wav # in an agent's tree
+mic_wav=/tmp/voice-turn.wav                        # in its container
+# Mock models (and, per agent, the fixture as the mic: voice_for). Exported, so compose
+# passes them (and they win over a local .env); the released agent gets them with -e.
+export JARVIS_LLM_BACKEND=mock JARVIS_STT_BACKEND=mock JARVIS_TTS_BACKEND=mock
 created_network=false
 
 cleanup() {
@@ -54,13 +62,31 @@ export_tree() { # <ref> <dir>: the ref's sources, without a checkout
 }
 protocol() { "$root/scripts/release/protocol-version.sh" "$@"; }
 
+# voice_for <agent tree> <label>: voice=1 and the file mic configured if the tree has the
+# voice fixture (an agent from before #291 has no file mic: no voice turn).
+voice_for() {
+  voice=0
+  unset JARVIS_MIC_DEVICE
+  if [[ -f "$1/$voice_fixture" ]]; then
+    voice=1
+    export JARVIS_MIC_DEVICE="wav:$mic_wav"
+  else
+    echo "::notice::$2 predates the voice fixture (#291); voice turn skipped."
+  fi
+}
+# copy_mic <container> <agent tree>: the fixture into the created (not yet started)
+# container. docker cp, not a bind mount: it works from the devcontainer too.
+copy_mic() {
+  if [[ "$voice" == 1 ]]; then docker cp --quiet "$2/$voice_fixture" "$1:$mic_wav"; fi
+}
+
 # run_suite <label> <ws url> <expected agent version> <agent protocol> <app protocol> [client.ts]
 run_suite() {
   local incompatible=0
   [[ "$4" != "$5" ]] && incompatible=1
   echo "::group::$1 (protocol: agent $4, app $5)"
   AGENT_WS_URL="$2" AGENT_EXPECT_VERSION="$3" AGENT_EXPECT_INCOMPATIBLE="$incompatible" \
-    AGENT_CLIENT_MODULE="${6:-}" pnpm --dir "$root/frontend" test:integration
+    AGENT_EXPECT_VOICE="$voice" AGENT_CLIENT_MODULE="${6:-}" pnpm --dir "$root/frontend" test:integration
   echo "::endgroup::"
 }
 
@@ -83,6 +109,9 @@ this_agent_suites() { # pairs 1 and 2
   local canonical url app_ref
   canonical="$("$root/scripts/version.sh" agent | sed -n 's/^CANONICAL=//p')"
   "$root/scripts/compose-build.sh"
+  voice_for "$root" "this agent"
+  "${compose[@]}" create agent
+  copy_mic jarvis-it-agent-1 "$root"
   "${compose[@]}" up --detach --wait --wait-timeout 60 agent
   echo "::endgroup::"
   url="$(ws_url jarvis-it-agent-1)"
@@ -150,7 +179,12 @@ elif [[ "$pulled" == false ]]; then
 fi
 publish=(-p 127.0.0.1:8000:8000)
 [[ "${IT_NETWORK:-}" == 1 ]] && publish=()
-docker run --detach --name "$released" --network jarvis-net "${publish[@]}" "$image" >/dev/null
+voice_for "$work/agent" "agent $agent_ref"
+docker create --name "$released" --network jarvis-net "${publish[@]}" \
+  -e JARVIS_LLM_BACKEND -e JARVIS_STT_BACKEND -e JARVIS_TTS_BACKEND -e JARVIS_MIC_DEVICE \
+  "$image" >/dev/null
+copy_mic "$released" "$work/agent"
+docker start "$released" >/dev/null
 for _ in $(seq 60); do
   status="$(docker inspect --format '{{.State.Health.Status}}' "$released")"
   [[ "$status" == healthy ]] && break
