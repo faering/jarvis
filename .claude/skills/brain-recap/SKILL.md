@@ -83,6 +83,11 @@ Delete the template's `%% %%` guidance comments once the section is filled.
    the `voice: mattias` notes it responds to and the session in `derived_from`. Never edit a
    `voice: mattias` note to argue; disagree here.
 4. Write for people: short, no middle dot, em dash or en dash (the hook rejects them).
+5. **Don't hard-wrap prose in notes:** one paragraph, list item or fact per line, however
+   long; a blank line separates paragraphs. The vault turns Obsidian's Strict line breaks
+   on (a single newline reads as a space, as on GitHub), but notes are edited in Obsidian,
+   where wrapped lines show as ragged breaks, and a fact or statement on one line keeps
+   diffs and the fact check line-exact.
 
 ### 5. Self-check
 ```bash
