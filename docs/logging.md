@@ -163,6 +163,26 @@ with `--local`); `--local` shows each timestamp in the system time zone with its
 takes the 8-char id or the full trace id; `-n N` keeps the last N records; `--dir` defaults
 to `$JARVIS_LOG_DIR`, else `/var/log/jarvis`.
 
+### Jarvis reads its logs
+
+The `read_logs` tool (#127, [tool calling](adr/0019-llm-tool-calling.md)) lets the model answer
+"what went wrong just now?": `read_logs(component?, level?, since?, turn?, contains?, limit?)`
+(defaults: all components, `WARN` and above, `1h`, 8 lines; `since` at most `7d`).
+
+- **Source: the log folder, not the journal.** The agent container already mounts
+  `/var/log/jarvis` (`[logging] dir`) and every component writes its records there, so no
+  journal mount or helper service is needed. A container that dies before logging starts
+  is only in the journal (`journalctl` on the Pi).
+- **Reader:** `jarvis_agent.logs.read`, the `jarvis-logs` parser in the agent (the script
+  isn't in the image; a test keeps both parsers in step on the shared fixture).
+- **Read-only and bounded:** no path argument; only regular `jarvis-*-YYYY-MM-DD.log` files
+  in the folder, opened with `O_NOFOLLOW`; at most 4 MiB read per call, from the newest
+  end, off the event loop.
+- **Result:** counts per level, then the newest matching records, one short line each,
+  within the 2000-char tool result. TRACE is never read; secrets are redacted again.
+- **Sensitive:** refused until the confirmation flow exists, since pattern redaction can't
+  promise that nothing private gets through and the model may run on a remote endpoint.
+
 ## Tracing
 
 Answers "why was that answer slow?". Each voice turn and each WebSocket request is a trace
