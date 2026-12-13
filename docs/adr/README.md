@@ -23,6 +23,7 @@ To change one, add a new ADR that supersedes it and update the old one's status.
 | [0016](0016-mic-capture-and-vad.md) | Mic capture with sounddevice, end of turn with WebRTC VAD (Silero as the upgrade, #308) | Accepted |
 | [0017](0017-wake-word-microwakeword.md) | Wake word with microWakeWord ("Hey Jarvis") on the Pi CPU, one shared mic stream, off until measured | Accepted |
 | [0018](0018-handheld-hardware.md) | Handheld hardware: screen, speaker, SSD and battery, open for the user to choose | Proposed |
+| [0023](0023-streaming-speech-to-text.md) | Streaming speech-to-text: Whisper per pause for partials, Smart Turn ends the turn, silence as the fallback | Proposed |
 | [0019](0019-llm-tool-calling.md) | LLM tool calling on the hot path: one registry, switched per model, fixed phrases stay the fast path (limits to revisit, #361) | Accepted |
 
 Template:
