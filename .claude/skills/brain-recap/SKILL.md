@@ -1,17 +1,40 @@
 ---
 name: brain-recap
-description: Recap the current sparring session into the jarvis-brain vault (faering/jarvis-brain) - one session note, new or updated concept/person/project/decision notes with dated fact lines, and voice:jarvis notes for the assistant's own contributions - then open one PR there for the user to approve. Use at the end of a session, or when the user says "recap this session", "brain recap" or "put this in the brain".
+description: Keep the jarvis-brain vault (faering/jarvis-brain) current during a sparring session - one session note, new or updated concept/person/project/decision notes with dated fact lines, and voice:jarvis notes for the assistant's own contributions - as commits on one recap PR per session, every write announced in the chat. Use on your own whenever a decision, new idea or requirement, corrected fact or new working rule comes up, at the end of a session, or when the user says "recap this session", "brain recap" or "put this in the brain".
 ---
 
 # brain-recap
 
 The user doesn't write notes: the assistant turns each sparring session into notes in the
-private vault `faering/jarvis-brain` (epic #343). One session, one branch, one PR. **Never
-merge** (the PR is the user's review gate) and **never add AI attribution** to commits or the
-PR. The vault's `SCHEMA.md` and `README.md` are the source of truth for note shape and write
-rules; if they differ from this skill, the vault wins.
+private vault `faering/jarvis-brain` (epic #343). One session, one branch, one PR, filled
+with commits as the session goes. **Never merge** (the PR is the user's review gate) and
+**never add AI attribution** to commits or the PR. The vault's `SCHEMA.md` and `README.md`
+are the source of truth for note shape and write rules; if they differ from this skill, the
+vault wins.
+
+## When to write, and announcing every write (#365)
+A standing rule from the user: the assistant decides what goes in the brain, without asking
+each time, and announces every write, so "not announced" reliably means "not recorded".
+
+- **Record on your own:** decisions, new ideas or requirements, corrected facts, new working
+  rules, commitments with a date. Not chit-chat, not what the repo or an issue already
+  records in full (link it instead). The sensitivity pass (step 3) still asks first for
+  anything that looks secret.
+- **Batch at natural points:** a decision settled, a topic closed, before handing over a
+  long task, the end of the session. Each batch is a commit on the session's recap PR
+  (steps 1 and 6); never one PR per batch, never a commit per message.
+- **Announce in the same reply** as the write, on its own line:
+
+  > 🧠 Brain: added <what> (<PR link>)
+
+  then the notes touched (path, created or updated). One line per batch.
+- **Until the user acknowledges it** ("OK", "seen", a reaction to it), repeat the pending
+  announcements at the end of every following reply ("🧠 Brain, not acknowledged yet: ...").
+  A reply on another topic is not an acknowledgement. If he disagrees with a write, change
+  it in the next batch (close and succeed facts, never overwrite) and announce that too.
 
 ## Steps
+Step 1 once per session; steps 2-6 for every batch.
 
 ### 1. Fresh clone and branch
 Work in the scratchpad, never in an existing clone (the user's desktop vault may be dirty):
@@ -28,11 +51,14 @@ git -C "$B" switch -c recap/<YYYY-MM-DD>-<slug>
   `<slug>` = 2-5 words for the main topic.
 - Read `SCHEMA.md`, `README.md` and `templates/` from the clone. If `templates/` is missing,
   stop: the vault isn't set up yet (faering/jarvis-brain#1).
-- A recap PR for this session already open (re-run)? Check out its branch and add to it
-  instead of opening a second one.
+- **One recap PR per session.** Set up the clone once, at the first write; every later
+  batch is a commit on the same branch. Lost the clone, or a re-run? Find the session's open
+  PR (`recap/<YYYY-MM-DD>-<slug>`), clone, check out its branch and add to it instead of
+  opening a second one. If the user merged it mid-session, branch again from `main`
+  (`recap/<YYYY-MM-DD>-<slug>-2`) for the rest.
 
 ### 2. Extract (in your head, not in files yet)
-From the conversation, list:
+From the conversation since the last batch, list:
 - **Topics**, and per topic a short summary in the user's terms.
 - **Mattias's statements, ideas and decisions**, each with the gist of his own wording.
 - **Decisions and who made them:** his own, his acceptance of a proposal
@@ -66,6 +92,7 @@ Delete the template's `%% %%` guidance comments once the section is filled.
 1. **Session note** `sessions/YYYY-MM-DD-<slug>.md` (`type: session`, `voice: mattias`):
    date, where (Claude Code, claude.ai), topics with links, summary, decisions with
    `[by:: ...]`, open threads, links to the `jarvis/` notes, and every note touched.
+   Created with the first batch and extended by each later one.
 2. **Concept, person, project and decision notes** (`voice: mattias`):
    - **Find before creating:** search names, aliases and topics
      (`grep -ril "<name>" --include=*.md .` and the file names). Update a match; create a
@@ -107,22 +134,28 @@ that came back extended, or (b) a Timeline fact that came back with `[to:: ...]`
 new or touched note has all seven frontmatter fields and every fact line has `[from::]` and
 a source link.
 
-### 6. Commit, push, PR
+### 6. Commit the batch, push, announce
 ```bash
-git commit -m "docs: recap <YYYY-MM-DD> <topic>" -m "Session: sessions/<file>.md"
+git commit -m "docs: <what this batch adds>" -m "Session: sessions/<file>.md"
 git push -u origin recap/<YYYY-MM-DD>-<slug>
 ```
-- Hooks must pass; never `--no-verify`. If Betterleaks flags something, remove it from the
-  note (and ask the user if it mattered); never allowlist it in the recap PR.
-- Open the PR with MCP `create_pull_request` (owner `faering`, repo `jarvis-brain`, base
-  `main`, title `docs: recap <YYYY-MM-DD> <topic>`). Body:
+- One commit per batch, named for what it adds (`docs: decision on tap to talk`). Hooks
+  must pass (they include the vault lint where the vault has it); never `--no-verify`. If
+  Betterleaks flags something, remove it from the note (and ask the user if it mattered);
+  never allowlist it in the recap PR.
+- **First batch:** open the PR with MCP `create_pull_request` (owner `faering`, repo
+  `jarvis-brain`, base `main`, title `docs: recap <YYYY-MM-DD> <topic>`). **Later
+  batches:** push, then refresh the body with `update_pull_request`. Body:
   - **Session:** the note's path, date, where.
   - **Notes:** created and updated, grouped by voice.
   - **Facts closed:** old line -> new line, one per change, so the review is a skim.
   - **Held back:** what the sensitivity pass left out or asked about (the kind, never the
     content).
   - Open questions for the user, if any. No attribution lines.
-- **Never merge.** Hand the PR link to the user; don't wait for CI.
+- **Announce** the batch with the PR link (see "When to write"). Never merge; don't wait
+  for CI.
+- **End of the session:** a last batch completes the session note (summary, open threads,
+  notes touched) and the PR body; announce it as the final one.
 
 ## Later
 On the Pi the same flow becomes a Jarvis capability (the agent writes `inbox/`, `daily/`
