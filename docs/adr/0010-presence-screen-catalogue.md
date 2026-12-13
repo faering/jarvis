@@ -30,7 +30,8 @@ job is still to come: showing panels (weather, today, diagrams) on request or wh
 ## Consequences
 - The agent learns the available screens from the app (the `screens` message, #144), never a
   hardcoded list.
-- The prototype switcher bar and demo mode stay until voice switching lands (#144).
+- The prototype switcher bar and swipe stay for dev builds (`?controls=1`,
+  `VITE_SCREEN_CONTROLS`); in production the user switches by voice (#144).
 - The mix of idle vs active screens (#133 option 6) can be revisited as a catalogue entry.
 
 ## Revisit when
