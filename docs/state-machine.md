@@ -48,7 +48,9 @@ sends `Wake`, opens the mic and runs WebRTC VAD on 30 ms frames: speech starts w
 `[listening] end_silence_ms` (default 800, `JARVIS_LISTEN_END_SILENCE_MS`) of silence, or
 at `max_utterance_s`. The WAV goes to STT as the `Utterance`; no speech within
 `listen_timeout_s` is a `Cancel`. A press while listening is ignored. Tune on the Pi with
-`python -m jarvis_agent.ears --out heard.wav`.
+`python -m jarvis_agent.ears --out heard.wav`. `[listening] mic_device = "wav:<path>"`
+(`JARVIS_MIC_DEVICE`) makes a WAV file the mic, replayed on every turn and paced like real
+capture: the integration test's voice turn (#291) runs the real VAD path on it.
 
 **Continuing a cut-off turn (#294):** a press while the reply to a voice turn is routed or
 spoken, less than `[listening] continue_window_s` (default 6, `JARVIS_LISTEN_CONTINUE_WINDOW_S`,
