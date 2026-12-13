@@ -39,6 +39,8 @@ From the conversation, list:
   (`[by:: mattias] (proposed by jarvis)`), or the assistant's (only for things that live in
   `jarvis/`). A proposal he didn't accept is not a decision; it is an open thread or a
   `jarvis/` position.
+- **Other speakers** (anyone besides Mattias and the assistant): who said what. They are
+  attributed inline, not with `voice` (SCHEMA.md "Other speakers").
 - **The assistant's contributions:** alternatives raised, counterarguments, risks,
   hypotheses, positions taken.
 - **Open threads**, with who owns them.
@@ -73,6 +75,11 @@ Delete the template's `%% %%` guidance comments once the section is filled.
    - **Existing note:** add the session to `derived_from` (keep every existing entry), add
      content as new lines; never reword what's there.
    - Paraphrase closely; end each statement with its source: `... ([[<session note>]])`.
+   - **Someone else's statement** ends with `[by:: <person>]`, the slug of their
+     `people/<person>.md` note (find it first, create it from `templates/person.md` if
+     missing). Unknown speaker: `[by:: speaker-1]`, `speaker-2` and so on per note; once
+     the user names them, replace the placeholder in that note. Mattias's own lines stay
+     unmarked, except decisions (always `[by:: ...]`). `voice` stays `mattias`.
    - **Facts** go in `## Timeline` as `- [from:: ...] [to:: ...] fact ([[<session note>]])`.
      A fact that changed is **closed and succeeded, never overwritten**: add `[to:: ...]`
      and `closed: [[<session note>]]` to the old line, then add the new fact as its own
