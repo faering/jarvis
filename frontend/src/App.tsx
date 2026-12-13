@@ -44,7 +44,7 @@ export function App({ agent }: { agent: AgentClient }) {
       controls: initialControls(
         search,
         import.meta.env.VITE_SCREEN_CONTROLS,
-        import.meta.env.DEV,
+        true,
       ),
       dimAfterS: dim > 0 ? dim : undefined,
       talkKey: initialTalkKey(search, store, import.meta.env.VITE_TALK_KEY),
