@@ -71,6 +71,8 @@ class Manifest:
     description: str
     providers: tuple[ProviderSpec, ...]  # default preference order
     requires: Requirements = field(default_factory=Requirements)
+    summary: str = ""
+    """A few words for the LLM's self-description (#74), e.g. "see"; empty = ``description``."""
 
     def __post_init__(self) -> None:
         names = [p.name for p in self.providers]

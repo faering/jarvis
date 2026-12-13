@@ -6,9 +6,11 @@ Layering (each only looks down): hardware (``jarvis_agent.hardware``, probed) ->
     config = load_config()
     hardware = detect(config.hardware.model_dump())
     report = resolve(Available.from_config(config, hardware), config.capabilities)
+    prompt = describe(report)  # the LLM's self-description (#74)
 """
 
 from jarvis_agent.capabilities.builtin import BUILTIN
+from jarvis_agent.capabilities.describe import IssueDraft, describe, issue_draft, reasons
 from jarvis_agent.capabilities.manifest import (
     BACKEND_ROLES,
     STATE_DOMAINS,
@@ -34,10 +36,14 @@ __all__ = [
     "CapabilityReport",
     "Disabled",
     "Enabled",
+    "IssueDraft",
     "Manifest",
     "ProviderSpec",
     "Requirements",
     "check_config",
+    "describe",
+    "issue_draft",
+    "reasons",
     "requires",
     "resolve",
 ]
