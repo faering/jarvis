@@ -63,8 +63,17 @@ that fills a room, not music. A closed back chamber in the print (the volume of 
 the cone) does more for loudness and bass than more watts. This is an estimate from the
 amp ratings; measure it once built.
 
+**Pairing a 4 ohm driver** (such as the ALMOCN): an amp's output depends on the speaker's
+impedance. The MAX98357A gives 3.2W into 4 ohm (1.8W into 8 ohm), so it drives a 3W, 4 ohm
+driver close to its rating and louder than the 8 ohm options; cap the software volume at
+about 85 to 90% so it never exceeds the driver's 3W. The Amp SHIM (same chip) behaves the
+same, and the Waveshare USB card gives 2.6W per channel into 4 ohm (stereo, two drivers).
+At full volume a 4 ohm driver can draw up to about 0.8A from the 5V pins: fine on a 5V 5A
+supply, another reason for one ([battery](battery.md)). Sources: the amp specs above and
+[the ALMOCN listing](https://www.amazon.es/-/en/ALMOCN-Stereo-Speakers-Arduino-Speaker/dp/B09ZL4YCZ8).
+
 ## Recommendation per use case
-- **Default handheld: MAX98357A + one 8 ohm driver.** No USB budget used, nothing stacked
+- **Default handheld: MAX98357A + one driver** (8 ohm, or the 4 ohm ALMOCN for more volume). No USB budget used, nothing stacked
   on the heatsink, tiny, cheap. Costs a few soldered wires and an ALSA config on Trixie.
 - **Zero setup, or if I2S is painful: Waveshare USB sound card.** Plug in and it works,
   but it spends USB current the SSD needs, which matters on battery (see
