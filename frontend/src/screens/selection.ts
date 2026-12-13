@@ -70,6 +70,21 @@ export function initialDemo(
   return value === null ? fallback : value !== "0";
 }
 
+/**
+ * The prototype switcher bar and swipe (#144): `?controls=0|1` > `VITE_SCREEN_CONTROLS`
+ * > `fallback` (on in dev builds; in production the user switches by voice).
+ */
+export function initialControls(
+  search: string,
+  envValue: string | undefined,
+  fallback: boolean,
+): boolean {
+  const value = new URLSearchParams(search).get("controls") ?? envValue;
+  return value === undefined || value === null || value === ""
+    ? fallback
+    : value !== "0";
+}
+
 export function saveDemo(store: KeyValueStore | null, on: boolean) {
   write(store, DEMO_STORAGE_KEY, on ? "1" : "0");
 }

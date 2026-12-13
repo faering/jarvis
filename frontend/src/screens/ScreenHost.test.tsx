@@ -8,8 +8,8 @@ const render = (screen: ScreenId, presence: Presence) =>
   renderResolved(
     <ScreenHost
       presence={presence}
-      initialScreen={screen}
-      store={null}
+      screen={screen}
+      onScreenChange={() => {}}
       demo
       onDemoChange={() => {}}
       onTap={() => {}}
@@ -79,8 +79,8 @@ describe("ScreenHost conversation", () => {
     renderResolved(
       <ScreenHost
         presence={presence}
-        initialScreen="orb"
-        store={null}
+        screen="orb"
+        onScreenChange={() => {}}
         demo={false}
         onDemoChange={() => {}}
         onTap={() => {}}
@@ -116,5 +116,13 @@ describe("ScreenHost conversation", () => {
     expect(html).toContain('class="chat-input"');
     expect(html).toContain("answered by the local model");
     expect(html).toContain("caption-error");
+  });
+
+  it("hides the switcher bar without controls (#144)", async () => {
+    const idle = { state: "idle", expression: "neutral" } as const;
+    expect(await renderWith({}, idle)).toContain('aria-label="Screens"');
+    const html = await renderWith({ controls: false }, idle);
+    expect(html).not.toContain('aria-label="Screens"');
+    expect(html).toContain("screen-orb");
   });
 });

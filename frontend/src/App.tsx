@@ -15,10 +15,13 @@ import { usePresence } from "./presence/usePresence.ts";
 import { ScreenHost } from "./screens/ScreenHost.tsx";
 import {
   browserStore,
+  initialControls,
   initialDemo,
   initialScreen,
   saveDemo,
+  saveScreen,
 } from "./screens/selection.ts";
+import { announceScreens, bindScreenCommands } from "./screens/voice.ts";
 import { onUpdateInstalled, restartApp } from "./update/restart.ts";
 import { RestartWhenQuiet } from "./update/restartWhenQuiet.ts";
 import { bindWindowControls } from "./window/controls.ts";
@@ -38,12 +41,25 @@ export function App({ agent }: { agent: AgentClient }) {
       store,
       screen: initialScreen(search, store, import.meta.env.VITE_DEFAULT_SCREEN),
       demo: initialDemo(search, store, import.meta.env.DEV),
+      controls: initialControls(
+        search,
+        import.meta.env.VITE_SCREEN_CONTROLS,
+        import.meta.env.DEV,
+      ),
       dimAfterS: dim > 0 ? dim : undefined,
       talkKey: initialTalkKey(search, store, import.meta.env.VITE_TALK_KEY),
     };
   });
   const [driver] = useState(() => new DemoDriver());
   const [demo, setDemo] = useState(boot.demo);
+  // The shown screen (ADR 0010): switched by voice (#144) or the dev controls,
+  // remembered across restarts, and announced to the agent on every change.
+  const [screen, setScreen] = useState(boot.screen);
+  useEffect(() => {
+    saveScreen(boot.store, screen);
+    announceScreens(agent, screen);
+  }, [agent, boot.store, screen]);
+  useEffect(() => bindScreenCommands({ agent, show: setScreen }), [agent]);
   const { conversation, send } = useConversation(agent, connection.state);
   const presence = usePresence(connection, conversation, driver, demo);
   const connected = connection.state === "open";
@@ -122,8 +138,9 @@ export function App({ agent }: { agent: AgentClient }) {
       <main className="app-main">
         <ScreenHost
           presence={presence}
-          initialScreen={boot.screen}
-          store={boot.store}
+          screen={screen}
+          onScreenChange={setScreen}
+          controls={boot.controls}
           demo={demo}
           onDemoChange={(on) => {
             setDemo(on);

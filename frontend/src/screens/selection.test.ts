@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEMO_STORAGE_KEY,
+  initialControls,
   initialDemo,
   initialScreen,
   saveDemo,
@@ -73,5 +74,17 @@ describe("demo mode", () => {
     expect(initialDemo("", store, true)).toBe(false);
     saveDemo(store, true);
     expect(initialDemo("", store, false)).toBe(true);
+  });
+});
+
+describe("screen controls", () => {
+  it("follow the build, then the env, then the query", () => {
+    expect(initialControls("", undefined, true)).toBe(true); // dev build
+    expect(initialControls("", undefined, false)).toBe(false); // production
+    expect(initialControls("", "", false)).toBe(false);
+    expect(initialControls("", "1", false)).toBe(true);
+    expect(initialControls("", "0", true)).toBe(false);
+    expect(initialControls("?controls=1", "0", false)).toBe(true);
+    expect(initialControls("?controls=0", "1", true)).toBe(false);
   });
 });
