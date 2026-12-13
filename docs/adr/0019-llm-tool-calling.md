@@ -1,5 +1,6 @@
 # 0019. LLM tool calling on the hot path, switched per model
-Status: Proposed (proposed by the agent on #128). Date: 2026-12-13.
+Status: Accepted by the user on 2026-12-13 as the current approach, with the limits marked
+for revisiting (#361); proposed by the agent on #128. Date: 2026-12-13.
 
 ## Context
 Until now the voice loop only chats; the one action Jarvis takes (minimize, ADR 0013) comes
@@ -58,6 +59,10 @@ on the Hailo NPU later (#285). Tools from MCP servers come later (#68).
 - The heavy (offloaded) route doesn't get tools yet.
 
 ## Revisit when
-`models tools` shows the hot-path model picks reliably (then flip it in the catalogue),
+- **The limits (#361):** at most 2 tool rounds per question and 3 s per tool call are
+  starting values for two trivial tools. The user expects them to be too low as Jarvis
+  gains capabilities (brain search then read then summarise, MCP tools over the network,
+  slow tools); revisit them when those tools land.
+- `models tools` shows the hot-path model picks reliably (then flip it in the catalogue),
 MCP tools arrive (#68), the first sensitive or slow tool is added, or #223 decides the
 fixed phrases.
