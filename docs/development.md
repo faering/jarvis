@@ -37,6 +37,10 @@ version as a comment (`@<sha> # v1.2.3`, `rev: <sha> # frozen: v1.2.3`, `image:t
 the `pinned-*` hooks reject anything else. Dependabot bumps them weekly. To pin by hand:
 `pre-commit autoupdate --freeze` for hooks, `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`
 for an action, `docker buildx imagetools inspect <image:tag>` (the index `Digest:`) for an image.
+CI's Python tools (pre-commit, commitizen) install from `ci/requirements.txt` with
+`pip --require-hashes`; edit `ci/requirements.in` and regenerate it with the command in its
+header. In workflows, `pinned-pip` rejects any other `pip install`, and any `pipx`, `uv tool`
+or `npm -g` install.
 
 ## Secret scanning
 The repo is public, so a secret must never leave the machine. [Betterleaks](https://github.com/betterleaks/betterleaks)

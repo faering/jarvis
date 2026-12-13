@@ -102,6 +102,13 @@ repos:
         # (the agent's deploy-time digest, #121).
         entry: '^\s*image:\s*["'']?(?![\s"''])(?!\S+@sha256:[0-9a-f]{64})(?!jarvis-agent:)(?!\S*\$\{)|^FROM\s+(--platform=\S+\s+)?(?![\s-])(?!\S+@sha256:[0-9a-f]{64})(?=\S*[:/])'
         files: (^|/)(Dockerfile[^/]*|(docker-)?compose[^/]*\.ya?ml)$
+      # CI tools come from ci/requirements.txt by version and hash (#329). pipx, uv tool
+      # and npm -g installs can't take hashes, so they're rejected outright.
+      - id: pinned-pip
+        name: workflow installs pinned by hash (pip --require-hashes)
+        language: pygrep
+        entry: '^(?!\s*#).*(?<![\w-])((pip3?|python3?\s+-m\s+pip)\s+install\b(?!.*--require-hashes)|(pipx|uv\s+tool)\s+install\b|npm\s+(i|install)\b.*\s(-g|--global)\b)'
+        files: ^\.github/(workflows|actions)/.*\.ya?ml$
       - id: pinned-hooks-test
         name: pinned-* hook tests
         language: system

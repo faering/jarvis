@@ -52,6 +52,15 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+  # CI's tools (pre-commit, commitizen), compiled by uv with hashes (#329). The uv
+  # ecosystem re-runs `uv pip compile` with the flags it reads from the compiled file.
+  - package-ecosystem: uv
+    directory: /ci
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
   # Package ecosystems: security updates only (limit 0 turns off version updates).
   - package-ecosystem: uv
     directory: /agent
