@@ -15,7 +15,7 @@
 #   voice    TTS only: the voice to ask for
 #   tools    LLMs: true = offer it tools on the hot path when [tools] enabled = "auto"
 #            (default false; flip it once `models tools <id>` shows it picks them reliably,
-#            ADR 0018)
+#            ADR 0019)
 
 [model."qwen2.5-1.5b"]
 roles = ["llm"]

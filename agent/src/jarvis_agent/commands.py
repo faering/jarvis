@@ -6,7 +6,7 @@ The agent decides and the app executes; the names are the schema's closed list
 INITIAL APPROACH, to revisit (#223): a request is recognised by fixed phrases, matched on
 the whole utterance before the model runs. Ideally the model decides through tool calling,
 but the on-device model (1.5B on the CPU; the Hailo NPU isn't in use yet) can't be trusted
-with that. Only the wordings below work, in English. With tool calling on (#128, ADR 0018)
+with that. Only the wordings below work, in English. With tool calling on (#128, ADR 0019)
 the model can also send them (the ``minimize_window`` tool); these phrases stay the fast
 path, matched first.
 """

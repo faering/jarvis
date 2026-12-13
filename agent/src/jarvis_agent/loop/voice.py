@@ -27,7 +27,7 @@ every event of the turn. An offloaded reply is spoken later under its original i
 Each turn is also a ``turn`` span (``jarvis_agent.tracing``) with child spans for its
 stages (``stt``, ``route``, ``llm``; the speech queue adds ``tts`` and ``playback``).
 
-Tool calling (#128, ADR 0018): with a ``ToolRegistry``, the hot-path LLM is offered its
+Tool calling (#128, ADR 0019): with a ``ToolRegistry``, the hot-path LLM is offered its
 tools. The calls it makes run in the turn task (one ``tool`` span each) and their results go
 back to it, for at most ``max_tool_rounds`` rounds (an ``llm`` span each); then it must
 answer in words. The fixed phrases of ``jarvis_agent.commands`` stay the fast path, before
@@ -201,7 +201,7 @@ class VoiceLoop:
         self._clock = clock
         self._heard: _Heard | None = None  # the last turn, if it was a voice turn
         self._continuing: _Heard | None = None  # the turn the next utterance continues
-        self._tools = tools  # None = tool calling off (ADR 0018)
+        self._tools = tools  # None = tool calling off (ADR 0019)
         self._max_tool_rounds = max_tool_rounds
         self._tools_refused = False  # the LLM server rejected ``tools``: stop offering them
 

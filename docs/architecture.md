@@ -169,7 +169,7 @@ only names it knows, through its Rust side, and ignores the rest. Local input (C
 trigger the same actions directly. The agent picks commands from fixed phrases first (the
 fast path, #223); with tool calling on, the model can also send them through a tool.
 
-**Tool calling** ([ADR 0018](adr/0018-llm-tool-calling.md), Proposed): the hot-path LLM can
+**Tool calling** ([ADR 0019](adr/0019-llm-tool-calling.md), Proposed): the hot-path LLM can
 be offered tools from one registry (`jarvis_agent.tools`: `current_time`, `minimize_window`)
 in the OpenAI `tools` format. The loop runs the calls in the turn task, under a timeout, and
 feeds results and errors back, for at most `[tools] max_rounds` rounds. It is switched per

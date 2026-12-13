@@ -1,4 +1,4 @@
-"""Tools the LLM can call (#128, ADR 0018): the registry, the built-in tools and their config.
+"""Tools the LLM can call (#128, ADR 0019): the registry, the built-in tools and their config.
 
 The voice loop offers ``ToolRegistry.specs()`` to the hot-path LLM when tool calling is on
 for its model, and runs the calls it picks. ``TOOL_HINT`` is added to the system prompt then.
