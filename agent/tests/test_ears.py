@@ -359,3 +359,41 @@ async def test_runtime_without_a_mic_does_not_listen(
         assert not runtime.start_listening()
     finally:
         await runtime.aclose()
+
+
+# The integration test's mic (#291): scripts/integration-test.sh mounts this file into the
+# agent container. Synthesized like ``wavs`` above: 0.5 s room, 1.5 s voice, 0.3 s room.
+VOICE_FIXTURE = Path(__file__).parent / "fixtures" / "voice-turn.wav"
+
+
+async def test_a_wav_file_as_the_mic_runs_a_voice_turn(
+    agent_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``mic_device = "wav:<path>"``: no probe, the real MicSource and VAD on the file,
+    paced like a mic, replayed on every turn."""
+    monkeypatch.setenv("JARVIS_MIC_DEVICE", f"wav:{VOICE_FIXTURE}")
+    runtime = await start_runtime()
+    heard: asyncio.Queue[str] = asyncio.Queue()
+    runtime.loop.subscribe(
+        lambda e: heard.put_nowait(e.text) if isinstance(e, Transcript) else None
+    )
+    try:
+        assert runtime.start_listening()
+        async with asyncio.timeout(10):
+            assert await heard.get() == "mock transcript"
+        assert runtime.mic is not None and runtime.mic.last_turn is not None
+        assert runtime.mic.last_turn.reason is EndReason.SILENCE
+    finally:
+        await runtime.aclose()
+
+
+async def test_a_wav_mic_is_off_when_the_mic_hardware_is(
+    agent_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("JARVIS_MIC_DEVICE", f"wav:{VOICE_FIXTURE}")
+    monkeypatch.setenv("JARVIS_HW_MIC", "off")
+    runtime = await start_runtime()
+    try:
+        assert runtime.mic is None
+    finally:
+        await runtime.aclose()

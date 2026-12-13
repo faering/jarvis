@@ -23,7 +23,9 @@ class ListenSettings(BaseModel):
     """A press this soon after a turn ended, while its reply is routed or spoken, continues
     that turn (#294): the reply is dropped and the next utterance is joined to it. 0 = off."""
     mic_device: str | None = None
-    """PortAudio input device (name substring or index); None = the system default."""
+    """PortAudio input device (name substring or index); None = the system default.
+    ``wav:<path>`` plays that 16 kHz mono WAV as the mic instead, on every turn (the
+    integration test, #291): no hardware probe, paced like real capture."""
 
     @model_validator(mode="after")
     def _fits(self) -> ListenSettings:

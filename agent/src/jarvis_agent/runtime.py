@@ -5,7 +5,8 @@
 ties it to the FastAPI app. With a log folder (``[logging] dir``), the log budget watcher
 runs too (``jarvis_agent.logs.watch``). Audio output defaults to
 ``NullSink``: the real speaker sink is Pi hardware. The mic (``MicSource``) is attached
-when the ``mic`` hardware is present; ``Runtime.start_listening()`` starts a turn. With
+when the ``mic`` hardware is present (or ``[listening] mic_device`` is ``wav:<path>``, a
+file as the mic for tests); ``Runtime.start_listening()`` starts a turn. With
 ``[wake_word] enabled``, the wake word detector shares the mic stream and calls it too.
 
 ``start_logging()`` configures logging from the ``[logging]`` config section; ``lifespan``
@@ -17,13 +18,21 @@ import os
 from collections.abc import AsyncIterator, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
 from fastapi import FastAPI
 
 from jarvis_agent import logs, tracing
 from jarvis_agent.backends import Backends, BackendSettings, build_backends
 from jarvis_agent.config import ConfigError, JarvisConfig, load_config
-from jarvis_agent.ears import ListenSettings, MicDevice, MicSource, SharedMic, SoundDeviceMic
+from jarvis_agent.ears import (
+    ListenSettings,
+    MicDevice,
+    MicSource,
+    SharedMic,
+    SoundDeviceMic,
+    WavMic,
+)
 from jarvis_agent.ears.wake import WakeEngine, WakeWordDetector, build_engine
 from jarvis_agent.hardware import detect
 from jarvis_agent.logs import LogSettings, kv
@@ -37,6 +46,7 @@ from jarvis_agent.store import State, StoreSettings, open_state
 from jarvis_agent.version import build_info
 
 log = logging.getLogger(__name__)
+WAV_MIC = "wav:"  # [listening] mic_device prefix: a WAV file as the mic (#291)
 LOG_ENV = ("JARVIS_LOG_DIR", "JARVIS_LOG_LEVEL", "JARVIS_TRACING")
 
 
@@ -169,6 +179,8 @@ def _attach_mic(
     turn or the wake word reads it)."""
     settings = config.listening if config is not None else None
     if device is None and config is not None:
+        device = _wav_mic(config)
+    if device is None and config is not None:
         mic = detect({"mic": config.hardware.mic})["mic"]
         log.info("mic probed", extra=kv(present=mic.present, reason=mic.reason))
         if mic.present:
@@ -179,6 +191,17 @@ def _attach_mic(
     source = MicSource(stream, settings)
     loop.attach(source)
     return source, stream
+
+
+def _wav_mic(config: JarvisConfig) -> WavMic | None:
+    """``[listening] mic_device = "wav:<path>"``: that file is the mic (each turn replays
+    it), unless the ``mic`` hardware is off. A missing or wrong file fails startup."""
+    name = config.listening.mic_device or ""
+    if not name.startswith(WAV_MIC) or config.hardware.mic == "off":
+        return None
+    path = Path(name.removeprefix(WAV_MIC))
+    log.info("mic is a wav file", extra=kv(path=str(path)))
+    return WavMic(path, realtime=True)
 
 
 def wake_engine(entry: ModelEntry) -> WakeEngine:
