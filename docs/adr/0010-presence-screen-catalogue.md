@@ -28,7 +28,7 @@ job is still to come: showing panels (weather, today, diagrams) on request or wh
 - **A Markdown list of screens:** drifts from the code; the catalogue file is the doc.
 
 ## Consequences
-- The agent learns the available screens from the app (planned for #144), never a
+- The agent learns the available screens from the app (the `screens` message, #144), never a
   hardcoded list.
 - The prototype switcher bar and demo mode stay until voice switching lands (#144).
 - The mix of idle vs active screens (#133 option 6) can be revisited as a catalogue entry.

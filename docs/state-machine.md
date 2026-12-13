@@ -77,8 +77,9 @@ a mic, `busy` when input is backed up, ignored while listening); agent `state` {
 it in memory is best-effort (a failure is logged). `spoken: false` means the speech queue
 refused or dropped it, or its TTS/playback had already failed, so it was shown but not
 (fully) said. Speech plays on after `done`; later failures are only logged. A new client gets `hello`, then the current
-`state`. The agent may also send `command` {name} (ADR 0013), for now only
-after a fixed phrase such as "minimize", and `alert` {code, message} outside a turn (the
+`state`. The agent may also send `command` {name, screen?} (ADR 0013), after a fixed
+phrase such as "minimize" or "show the orb" (only screens the app announced in `screens`)
+or a tool call, and `alert` {code, message} outside a turn (the
 log budget, [logging.md](logging.md#files-and-budget)); a new client also gets the alerts
 still active, and `alert` {code, message, active: false} ends one.
 

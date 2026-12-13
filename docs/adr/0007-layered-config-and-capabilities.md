@@ -38,8 +38,8 @@ and scattered (`backends/config.py`, `store/config.py`).
 - **Implicit `/data/jarvis.toml`:** rejected. A file only loads when `JARVIS_CONFIG` names it.
 
 ## Consequences
-- Startup (not wired yet) calls `load_config()` → `detect()` → `resolve()`; the report feeds
-  the LLM's self-description (#74).
+- Startup calls `load_config()` → `detect()` → `resolve()` (wired in #74); the report feeds
+  the LLM's self-description (ADR 0024).
 - Store domains: `local` is available exactly when the store serves that domain locally, so
   local-first preference always agrees with `JARVIS_<DOMAIN>_PROVIDER`.
 
