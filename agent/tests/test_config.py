@@ -201,6 +201,7 @@ def test_cli_masks_secrets_and_reports_capabilities() -> None:
     assert '"api_key": "**********"' in text
     assert "notes" in text and "enabled" in text
     assert "voice" in text and "hardware mic (not detected)" in text
+    assert "listen and talk back (no microphone, no speaker)" in text  # self-description
 
 
 def test_cli_fails_on_invalid_config(capsys: pytest.CaptureFixture[str]) -> None:

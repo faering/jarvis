@@ -8,7 +8,9 @@ runs too (``jarvis_agent.logs.watch``). Audio output defaults to
 when the ``mic`` hardware is present (or ``[listening] mic_device`` is ``wav:<path>``, a
 file as the mic for tests); ``Runtime.start_listening()`` starts a turn. With
 ``[wake_word] enabled``, the wake word detector shares the mic stream and calls it too.
-With tool calling on (``[tools]``, ADR 0019), the loop offers the built-in tools.
+With tool calling on (``[tools]``, ADR 0019), the loop offers the built-in tools whose
+capabilities resolved. The capability report (ADR 0007) also becomes the LLM's
+self-description in the system prompt (#74).
 
 ``start_logging()`` configures logging from the ``[logging]`` config section; ``lifespan``
 calls it unless the entrypoint (``python -m jarvis_agent``) already did.
@@ -25,6 +27,7 @@ from fastapi import FastAPI
 
 from jarvis_agent import logs, tracing
 from jarvis_agent.backends import Backends, BackendSettings, build_backends
+from jarvis_agent.capabilities import Available, CapabilityReport, describe, resolve
 from jarvis_agent.config import ConfigError, JarvisConfig, load_config
 from jarvis_agent.ears import (
     ListenSettings,
@@ -40,6 +43,7 @@ from jarvis_agent.logs import LogSettings, kv
 from jarvis_agent.logs.setup import Logging
 from jarvis_agent.logs.watch import LogBudgetWatcher
 from jarvis_agent.loop import VoiceLoop
+from jarvis_agent.loop.voice import DEFAULT_SYSTEM_PROMPT
 from jarvis_agent.models import ModelEntry, load_catalogue
 from jarvis_agent.routing import Router, build_router
 from jarvis_agent.speech import AudioSink, NullSink, SpeechQueue
@@ -97,6 +101,7 @@ class Runtime:
     mic: MicSource | None = None
     logs: LogBudgetWatcher | None = None
     wake: WakeWordDetector | None = None
+    capabilities: CapabilityReport | None = None
 
     def start_listening(self, trace_id: str | None = None) -> bool:
         """Tap to talk (#288) and the wake word (#290): start a listening turn (under
@@ -139,13 +144,15 @@ async def start_runtime(
         router = build_router(backends)
         stack.push_async_callback(router.aclose)
         listening = config.listening if config is not None else ListenSettings()
+        capabilities = _capabilities(config)
         loop = VoiceLoop(
             router,
             speech,
             backends.stt,
             state.memory,
+            system_prompt=system_prompt(capabilities),
             continue_window_s=listening.continue_window_s,
-            tools=_tools(config),
+            tools=_tools(config, capabilities),
             max_tool_rounds=(config.tools if config else ToolSettings()).max_rounds,
         )
         loop.start()
@@ -170,19 +177,46 @@ async def start_runtime(
             mic=source,
             logs=watcher,
             wake=wake,
+            capabilities=capabilities,
         )
         if wake is not None:
             wake.start(runtime.start_listening)  # the same entry as tap to talk
         return runtime
 
 
-def _tools(config: JarvisConfig | None) -> ToolRegistry | None:
-    """The built-in tools, if tool calling is on for this device's LLM (ADR 0019)."""
+def _capabilities(config: JarvisConfig | None) -> CapabilityReport | None:
+    """Probe the hardware and resolve the capabilities (ADR 0007); None without a config."""
+    if config is None:
+        return None
+    hardware = detect(config.hardware.model_dump())
+    report = resolve(Available.from_config(config, hardware), config.capabilities)
+    log.info(
+        "capabilities resolved",
+        extra=kv(enabled=",".join(report.enabled), disabled=",".join(report.disabled)),
+    )
+    return report
+
+
+def system_prompt(capabilities: CapabilityReport | None) -> str:
+    """The persona plus, once resolved, what Jarvis can and can't do now (#74)."""
+    if capabilities is None:
+        return DEFAULT_SYSTEM_PROMPT
+    description = describe(capabilities)
+    log.info("self-description", extra=kv(chars=len(description), text=description))
+    return f"{DEFAULT_SYSTEM_PROMPT} {description}" if description else DEFAULT_SYSTEM_PROMPT
+
+
+def _tools(
+    config: JarvisConfig | None, capabilities: CapabilityReport | None = None
+) -> ToolRegistry | None:
+    """The built-in tools, if tool calling is on for this device's LLM (ADR 0019), without
+    those whose capabilities aren't enabled (#74)."""
     enabled = config is not None and config.tool_calling()
     log.info("tool calling", extra=kv(enabled=enabled))
     if config is None or not enabled:
         return None
-    return builtin_tools(timeout_s=config.tools.timeout_s)
+    registry = builtin_tools(timeout_s=config.tools.timeout_s)
+    return registry if capabilities is None else registry.only(capabilities.enabled)
 
 
 def _attach_mic(
