@@ -51,12 +51,12 @@ before choosing it. Rejected: any audio HAT (it would sit on the heatsink).
 
 ## Comparison: the speaker (driver)
 
-| | [Waveshare 8 ohm 5W speaker set](https://www.tinytronics.nl/en/audio/speakers/speakers/waveshare-speaker-set-8%cf%89-5w) | [Visaton K 50 WP](https://www.nonsolospeakers.com/fullrange-1-to-8-5cm-20cm/17628-visaton-k-50-wp-8-micro-full-range-speaker.html) |
-|---|---|---|
-| Impedance, power | 8 ohm, 5W rated | 8 ohm |
-| Size | 99 x 44.5 x 21 mm (listing), 2 speakers in the set | 50 mm round |
-| Notes | made for Waveshare displays; listing says volume is "not very high" with some of them | IP65 (splash-proof) |
-| Price, stock | EUR 6.75 (about 50 kr), Tinytronics, 50+ in stock | see the link |
+| | [Waveshare 8 ohm 5W speaker set](https://www.tinytronics.nl/en/audio/speakers/speakers/waveshare-speaker-set-8%cf%89-5w) | [Visaton K 50 WP](https://www.nonsolospeakers.com/fullrange-1-to-8-5cm-20cm/17628-visaton-k-50-wp-8-micro-full-range-speaker.html) | [ALMOCN 2" 4 ohm 3W](https://www.amazon.com/ALMOCN-Speaker-Stereo-Loudspeaker-Arduino/dp/B09ZL4YCZ8) |
+|---|---|---|---|
+| Impedance, power | 8 ohm, 5W rated | 8 ohm | **4 ohm**, 3W rated |
+| Size | 99 x 44.5 x 21 mm (listing), 2 speakers in the set | 50 mm round | 53 mm round, 22 mm deep, 4 in the pack |
+| Notes | made for Waveshare displays; listing says volume is "not very high" with some of them | IP65 (splash-proof) | full range, metal frame, flush mount; connector not listed (expect solder tabs); suggested by the user |
+| Price, stock | EUR 6.75 (about 50 kr), Tinytronics, 50+ in stock | see the link | Amazon (EU sites), 4-pack; see the link |
 
 **Loudness, roughly:** a 2-3W class-D amp into a typical small 8 ohm driver gives speech
 that fills a room, not music. A closed back chamber in the print (the volume of air behind
