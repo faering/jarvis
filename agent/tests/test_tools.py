@@ -77,7 +77,8 @@ def call(name: str, arguments: str = "{}", id: str = "c1") -> ToolCall:
     return ToolCall(id, name, arguments)
 
 
-BOTH = [tool.name for tool in BUILTIN]  # in the order they are offered
+# offered while no app announced its screens
+BOTH = [tool.name for tool in BUILTIN if tool.name != "show_presence"]
 
 
 # ---- the registry ----------------------------------------------------------------------
@@ -111,7 +112,7 @@ def test_specs_are_the_openai_tools_format_without_pydantic_titles() -> None:
             },
         }
     ]
-    assert builtin_tools().names == sorted(BOTH)
+    assert builtin_tools().names == sorted([*BOTH, "show_presence"])
     assert builtin_tools().specs()[0]["function"]["parameters"] == {
         "type": "object",
         "properties": {},
@@ -213,7 +214,8 @@ def test_the_runtime_builds_the_registry_only_when_on() -> None:
     assert _tools(None) is None
     assert _tools(load_config(OLLAMA)) is None
     registry = _tools(load_config({**OLLAMA, "JARVIS_TOOLS": "on"}))
-    assert registry is not None and registry.names == sorted(BOTH) and registry.timeout_s == 3.0
+    assert registry is not None and registry.names == sorted([*BOTH, "show_presence"])
+    assert registry.timeout_s == 3.0
 
 
 # ---- the voice loop --------------------------------------------------------------------

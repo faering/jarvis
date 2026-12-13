@@ -21,7 +21,7 @@ SCHEMA: dict[str, Any] = json.loads(SCHEMA_PATH.read_text())
 DEFS: dict[str, Any] = SCHEMA["$defs"]
 TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 
-_JSON_TYPES = {str: "string", int: "integer", bool: "boolean", float: "number"}
+_JSON_TYPES = {str: "string", int: "integer", bool: "boolean", float: "number", list: "array"}
 
 
 def _types(prop: dict[str, Any]) -> set[str]:
@@ -121,8 +121,8 @@ def test_agent_message_types_are_in_schema() -> None:
 
 
 def test_agent_handles_the_app_to_agent_types() -> None:
-    """The types the app sends (ping, say, listen) are dispatched by the agent."""
-    assert {"ping", "say", "listen"} <= _agent_message_types()
+    """The types the app sends (ping, say, listen, screens) are dispatched by the agent."""
+    assert {"ping", "say", "listen", "screens"} <= _agent_message_types()
 
 
 @pytest.mark.parametrize(
@@ -146,6 +146,11 @@ def test_schema_examples_are_valid_envelopes(kind: str, example: dict[str, Any])
         ("alert", {"code": "log_budget"}),
         ("alert", {"code": "log_budget", "message": ""}),
         ("alert", {"code": "log_budget", "message": "Hi.", "active": "no"}),
+        ("command", {"name": "presence.show"}),  # needs screen
+        ("command", {"name": "presence.show", "screen": "Orb!"}),
+        ("command", {"name": "window.open"}),
+        ("screens", {"active": "face"}),
+        ("screens", {"available": "face"}),
     ],
 )
 def test_schema_rejects_bad_payloads(kind: str, payload: dict[str, Any]) -> None:
@@ -165,6 +170,8 @@ def test_schema_rejects_bad_payloads(kind: str, payload: dict[str, Any]) -> None
         protocol.reply(text="Hello!", done=True, degraded=False, trace_id=TRACE_ID),
         protocol.alert("log_budget", "Logs are at 80% of their 20 GiB budget."),
         protocol.alert("log_budget", "Logs are at 80% of their 20 GiB budget.", active=False),
+        protocol.command("window.minimize", trace_id=TRACE_ID),
+        protocol.command("presence.show", screen="orb", trace_id=TRACE_ID),
     ],
     ids=lambda frame: (
         frame.type

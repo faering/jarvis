@@ -43,7 +43,8 @@ from jarvis_agent.models.probe import (
     speaches_download,
     unload,
 )
-from jarvis_agent.tools import TOOL_HINT, ToolRegistry, builtin_tools
+from jarvis_agent.screens import Screens
+from jarvis_agent.tools import TOOL_HINT, ToolContext, ToolRegistry, builtin_tools
 
 CHAT_ROLES = {"llm", "heavy_llm", "vlm"}
 PULLABLE = ("ollama", "speaches")  # the runtimes `pull` can download into
@@ -387,6 +388,8 @@ def report(results: dict[str, dict], prompts: list[dict[str, str]], args, out: T
 # -- tools ----------------------------------------------------------------------------------
 
 OUTCOMES = ("correct", "wrong_tool", "false_call", "miss", "bad_args", "error")
+# The app's screen catalogue today (ADR 0010); at runtime the agent learns it from the app.
+SCORED_SCREENS = Screens(("face", "orb", "ambient"), "face")
 
 
 def tool_prompts(path: str | None) -> list[dict[str, str]]:
@@ -423,6 +426,8 @@ async def cmd_tools(args, config, factory: ClientFactory, out: TextIO) -> int:
     """Offer the built-in tools as the voice loop does, and score each model's first choice."""
     prompts = tool_prompts(args.prompts)
     registry = builtin_tools()
+    # As if the app had announced its screens (#144), so show_presence is offered too.
+    context = ToolContext(screens=SCORED_SCREENS)
     system = f"{DEFAULT_SYSTEM_PROMPT} {TOOL_HINT}"
     entries = {mid: entry_for(mid) for mid in args.models}
     for mid, entry in entries.items():
@@ -446,7 +451,7 @@ async def cmd_tools(args, config, factory: ClientFactory, out: TextIO) -> int:
                     calls: list[ToolCall] = []
                     started = time.perf_counter()
                     try:
-                        async for chunk in llm.stream_turn(messages, registry.specs()):
+                        async for chunk in llm.stream_turn(messages, registry.specs(context)):
                             if isinstance(chunk, ToolCall):
                                 calls.append(chunk)
                         outcome = score(prompt["expect"], calls, registry)

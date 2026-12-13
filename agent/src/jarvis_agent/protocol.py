@@ -14,14 +14,16 @@ Message types (payloads):
   best-effort). ``spoken: false`` only when speech was refused, dropped or had already
   failed when the reply completed; absent means it was accepted for speech (playback runs
   on after ``done``, so a later failure is only logged).
-  ``command`` {name}: ask the app to run a command from the schema's closed list
-  (ADR 0013); for now only after a fixed phrase (``jarvis_agent.commands``, #223).
+  ``command`` {name, screen?}: ask the app to run a command from the schema's closed list
+  (ADR 0013), after a fixed phrase (``jarvis_agent.commands``, #223) or a tool call;
+  ``presence.show`` carries the ``screen`` id (#144).
   ``alert`` {code, message, active?}: something the user should know, shown as a banner;
   sent when raised and to each client that connects while it is active (#150), and once
   more with ``active: false`` (same code and message) when it is over (#299).
 - client -> agent: ``ping``; ``say`` {text, deep?} (a text utterance for the voice loop);
   ``listen`` {} (tap to talk: start listening like the wake word, VAD ends the turn;
-  ADR 0014).
+  ADR 0014); ``screens`` {available, active?}: the presence screens the app has and the
+  one shown, on connect and on every switch (``jarvis_agent.screens``, #144).
 """
 
 from typing import Any
@@ -130,9 +132,13 @@ def reply(
     return Envelope(v=PROTOCOL_VERSION, type="reply", payload=_traced(payload, trace_id))
 
 
-def command(name: str, *, trace_id: str | None = None) -> Envelope:
-    """Ask the app to run ``name`` (the schema's ``$defs.command`` list; ADR 0013)."""
-    return Envelope(v=PROTOCOL_VERSION, type="command", payload=_traced({"name": name}, trace_id))
+def command(name: str, *, screen: str | None = None, trace_id: str | None = None) -> Envelope:
+    """Ask the app to run ``name`` (the schema's ``$defs.command`` list; ADR 0013);
+    ``screen``: the ``presence.show`` argument (#144)."""
+    payload: dict[str, Any] = {"name": name}
+    if screen is not None:
+        payload["screen"] = screen
+    return Envelope(v=PROTOCOL_VERSION, type="command", payload=_traced(payload, trace_id))
 
 
 def alert(code: str, message: str, *, active: bool = True) -> Envelope:

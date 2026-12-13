@@ -254,13 +254,16 @@ def test_tools_scores_tool_choice_per_model() -> None:
     seen: list = []
     rc, out, _ = run(["tools", "qwen2.5-1.5b"], transport=tool_caller(seen))
     assert rc == 0
-    # 15 prompts: right on "time" and 6 of the 7 no-tool prompts ("timezone" says time),
-    # it misses the date, weekday, the 3 minimize and the 2 log prompts.
-    assert "qwen2.5-1.5b  47% (7/15)" in out
+    # 18 prompts: right on "time" and 7 of the 8 no-tool prompts ("timezone" says time);
+    # it misses the date, weekday, the 3 minimize, the 2 log and the 2 screen prompts.
+    assert "qwen2.5-1.5b  44% (8/18)" in out
     assert "timezone: false_call (expected none, got current_time)" in out
     assert "minimize: miss (expected minimize_window, got no tool)" in out
-    names = [t["function"]["name"] for t in seen[0]["tools"]]
-    assert names == [tool.name for tool in BUILTIN]
+    assert "orb: miss (expected show_presence, got no tool)" in out
+    tools = {t["function"]["name"]: t["function"] for t in seen[0]["tools"]}
+    assert list(tools) == [tool.name for tool in BUILTIN]
+    screen = tools["show_presence"]["parameters"]["properties"]["screen"]
+    assert screen["enum"] == ["face", "orb", "ambient"]
     assert seen[0]["model"] == "qwen2.5:1.5b" and "tools" in seen[0]["messages"][0]["content"]
 
 

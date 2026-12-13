@@ -55,9 +55,11 @@ class ReplyText:
 @dataclass(frozen=True)
 class Command:
     """Ask the app to run ``name`` (ADR 0013), e.g. ``window.minimize``: after a fixed phrase
-    (``jarvis_agent.commands``, #223) or, with tool calling on, a tool call (ADR 0019)."""
+    (``jarvis_agent.commands``, #223) or, with tool calling on, a tool call (ADR 0019).
+    ``screen``: the screen id of ``presence.show`` (#144)."""
 
     name: str
+    screen: str | None = None
     trace_id: str | None = field(default=None, compare=False, kw_only=True)
 
 

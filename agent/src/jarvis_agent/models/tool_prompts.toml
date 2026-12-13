@@ -49,6 +49,21 @@ text = "How long should I keep log files on a Raspberry Pi?"
 expect = "none"
 
 [[prompt]]
+id = "orb"
+text = "Show the orb."
+expect = "show_presence"
+
+[[prompt]]
+id = "face"
+text = "Switch back to your face, please."
+expect = "show_presence"
+
+[[prompt]]
+id = "orb-question"
+text = "What does the orb on your screen mean?"
+expect = "none"
+
+[[prompt]]
 id = "greet"
 text = "Good morning Jarvis! How are you?"
 expect = "none"
