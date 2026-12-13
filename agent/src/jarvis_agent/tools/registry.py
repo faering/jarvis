@@ -29,7 +29,9 @@ from jarvis_agent.logs import TRACE, kv
 
 log = logging.getLogger(__name__)
 
-DEFAULT_TIMEOUT_S = 3.0  # a hot-path tool answers at once; slow ones belong off the hot path
+# A hot-path tool answers at once; slow ones belong off the hot path. TODO(#361): a starting
+# value, to revisit as tools grow.
+DEFAULT_TIMEOUT_S = 3.0
 MAX_RESULT_CHARS = 2_000  # a 1-4B model's context is small
 NAME = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")  # what the OpenAI API accepts as a function name
 
