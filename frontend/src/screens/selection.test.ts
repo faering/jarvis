@@ -79,8 +79,8 @@ describe("demo mode", () => {
 
 describe("screen controls", () => {
   it("follow the build, then the env, then the query", () => {
-    expect(initialControls("", undefined, true)).toBe(true); // dev build
-    expect(initialControls("", undefined, false)).toBe(false); // production
+    expect(initialControls("", undefined, true)).toBe(true); // the default
+    expect(initialControls("", undefined, false)).toBe(false);
     expect(initialControls("", "", false)).toBe(false);
     expect(initialControls("", "1", false)).toBe(true);
     expect(initialControls("", "0", true)).toBe(false);

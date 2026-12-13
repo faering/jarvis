@@ -30,7 +30,7 @@ export interface ScreenHostProps {
   /** The screen shown; the owner keeps it (voice, swipe and the switcher change it). */
   screen: ScreenId;
   onScreenChange: (next: ScreenId) => void;
-  /** The prototype switcher bar and swipe (dev builds, or `?controls=1`; #144). */
+  /** The prototype switcher bar and swipe (on by default, `?controls=0` hides it; #144). */
   controls?: boolean;
   demo: boolean;
   onDemoChange: (on: boolean) => void;

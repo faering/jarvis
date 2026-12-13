@@ -72,7 +72,8 @@ export function initialDemo(
 
 /**
  * The prototype switcher bar and swipe (#144): `?controls=0|1` > `VITE_SCREEN_CONTROLS`
- * > `fallback` (on in dev builds; in production the user switches by voice).
+ * > `fallback` (on in every build while a mouse is attached in development; off once the
+ * handheld switches by voice only).
  */
 export function initialControls(
   search: string,
