@@ -8,6 +8,7 @@ import {
   listen as listenFrame,
   parseEnvelope,
   PROTOCOL_VERSION,
+  screens as screensFrame,
   traceIdOf,
   type AlertPayload,
   type CommandPayload,
@@ -97,6 +98,7 @@ export class AgentClient {
   private readonly alertListeners = new Set<AlertListener>();
   private saySeq = 0;
   private listenSeq = 0;
+  private screens: { available: string[]; active: string } | null = null;
   private socket: WebSocket | null = null;
   private attempt = 0;
   private pingSeq = 0;
@@ -171,6 +173,23 @@ export class AgentClient {
     this.send(listenFrame(id));
     log.info("listen sent", { id });
     return true;
+  }
+
+  /**
+   * The presence screens this app has and the one shown (#144). Sent now if connected,
+   * and again after every (re)connect, so the agent only offers these ids. An older
+   * agent answers `unknown_type`, which only lands in `lastError`.
+   */
+  setScreens(available: readonly string[], active: string): void {
+    this.screens = { available: [...available], active };
+    if (this.snapshot.state === "open") this.sendScreens();
+  }
+
+  private sendScreens(): void {
+    if (!this.screens) return;
+    const { available, active } = this.screens;
+    this.send(screensFrame(available, active));
+    log.debug("screens sent", { count: available.length, active });
   }
 
   /** Connect (no-op unless closed). */
@@ -280,7 +299,10 @@ export class AgentClient {
       });
       return;
     }
-    log.info("command received", { name: command.name });
+    log.info("command received", {
+      name: command.name,
+      screen: command.name === "presence.show" ? command.screen : undefined,
+    });
     for (const listener of this.commandListeners) listener(command);
   }
 
@@ -328,6 +350,7 @@ export class AgentClient {
     });
     this.attempt = 0;
     this.update({ state: "open", agentVersion, agentProtocol, retryAt: null });
+    this.sendScreens();
     this.scheduleHeartbeat();
   }
 
