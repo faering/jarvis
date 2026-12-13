@@ -54,6 +54,7 @@ capability, not an error.
 | USB microphone | owned | Ears |
 | Dev screen: official Raspberry Pi Monitor (HDMI) | owned, development only | - |
 | Handheld screen (under 7", touch), speaker, NVMe SSD (USB 3), battery | to choose: [screen](hardware/screen.md), [speaker](hardware/speaker.md), [battery](hardware/battery.md) ([ADR 0018](adr/0018-handheld-hardware.md)) | Mouth |
+| Cellular modem (LTE or 5G, own SIM), the uplink anywhere (#213) | to choose: [cellular](hardware/cellular.md) ([ADR 0018](adr/0018-handheld-hardware.md)) | - |
 | AI Camera (IMX500) | to buy, out of stock | Eyes |
 | Freenove FNK0115 (ESP32-S3, 5") | owned; no video input, so the wall display (#165), not the Pi's screen | - |
 
