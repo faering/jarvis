@@ -18,6 +18,7 @@ from jarvis_agent.loop.voice import DONE
 from jarvis_agent.models import ModelEntry, load_catalogue
 from jarvis_agent.runtime import _tools
 from jarvis_agent.tools import (
+    BUILTIN,
     TOOL_HINT,
     Tool,
     ToolContext,
@@ -76,7 +77,7 @@ def call(name: str, arguments: str = "{}", id: str = "c1") -> ToolCall:
     return ToolCall(id, name, arguments)
 
 
-BOTH = ["current_time", "minimize_window"]
+BOTH = [tool.name for tool in BUILTIN]  # in the order they are offered
 
 
 # ---- the registry ----------------------------------------------------------------------
@@ -110,7 +111,7 @@ def test_specs_are_the_openai_tools_format_without_pydantic_titles() -> None:
             },
         }
     ]
-    assert builtin_tools().names == BOTH
+    assert builtin_tools().names == sorted(BOTH)
     assert builtin_tools().specs()[0]["function"]["parameters"] == {
         "type": "object",
         "properties": {},
@@ -212,7 +213,7 @@ def test_the_runtime_builds_the_registry_only_when_on() -> None:
     assert _tools(None) is None
     assert _tools(load_config(OLLAMA)) is None
     registry = _tools(load_config({**OLLAMA, "JARVIS_TOOLS": "on"}))
-    assert registry is not None and registry.names == BOTH and registry.timeout_s == 3.0
+    assert registry is not None and registry.names == sorted(BOTH) and registry.timeout_s == 3.0
 
 
 # ---- the voice loop --------------------------------------------------------------------
