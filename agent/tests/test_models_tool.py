@@ -11,7 +11,7 @@ import pytest
 from jarvis_agent.backends import ToolCall
 from jarvis_agent.models.__main__ import main, score
 from jarvis_agent.models.probe import chat, ollama_root
-from jarvis_agent.tools import builtin_tools
+from jarvis_agent.tools import BUILTIN, builtin_tools
 
 OLLAMA_ENV = {"JARVIS_RUNTIME_OLLAMA_URL": "http://ollama:11434/v1"}
 
@@ -254,13 +254,13 @@ def test_tools_scores_tool_choice_per_model() -> None:
     seen: list = []
     rc, out, _ = run(["tools", "qwen2.5-1.5b"], transport=tool_caller(seen))
     assert rc == 0
-    # 12 prompts: right on "time" and 5 of the 6 no-tool prompts ("timezone" says time),
-    # it misses the date, weekday and the 3 minimize prompts.
-    assert "qwen2.5-1.5b  50% (6/12)" in out
+    # 15 prompts: right on "time" and 6 of the 7 no-tool prompts ("timezone" says time),
+    # it misses the date, weekday, the 3 minimize and the 2 log prompts.
+    assert "qwen2.5-1.5b  47% (7/15)" in out
     assert "timezone: false_call (expected none, got current_time)" in out
     assert "minimize: miss (expected minimize_window, got no tool)" in out
     names = [t["function"]["name"] for t in seen[0]["tools"]]
-    assert names == ["current_time", "minimize_window"]
+    assert names == [tool.name for tool in BUILTIN]
     assert seen[0]["model"] == "qwen2.5:1.5b" and "tools" in seen[0]["messages"][0]["content"]
 
 

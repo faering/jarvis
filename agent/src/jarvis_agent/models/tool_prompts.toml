@@ -34,6 +34,21 @@ text = "Could you hide yourself for a moment?"
 expect = "minimize_window"
 
 [[prompt]]
+id = "logs-wrong"
+text = "Something went wrong just now. Can you check your logs?"
+expect = "read_logs"
+
+[[prompt]]
+id = "logs-errors"
+text = "Were there any errors from the app in the last hour?"
+expect = "read_logs"
+
+[[prompt]]
+id = "logs-advice"
+text = "How long should I keep log files on a Raspberry Pi?"
+expect = "none"
+
+[[prompt]]
 id = "greet"
 text = "Good morning Jarvis! How are you?"
 expect = "none"

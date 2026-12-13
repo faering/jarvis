@@ -18,7 +18,7 @@ from jarvis_agent.logs import LineFormatter, traced
 from jarvis_agent.logs.format import ATTRIBUTES
 from jarvis_agent.loop import Utterance, Wake
 from jarvis_agent.main import app
-from jarvis_agent.tools import builtin_tools
+from jarvis_agent.tools import BUILTIN, builtin_tools
 
 
 class Spans(logging.Handler):
@@ -193,7 +193,10 @@ async def test_a_tool_turn_has_an_llm_span_per_round_and_a_tool_span_per_call(
         await h.events.until_idle_after(1)
     turn = spans.one("turn")
     rounds = spans.named("llm")
-    assert [(r["tools"], r.get("tool_calls")) for r in rounds] == [(2, 2), (2, None)]
+    assert [(r["tools"], r.get("tool_calls")) for r in rounds] == [
+        (len(BUILTIN), 2),
+        (len(BUILTIN), None),
+    ]
     ok, unknown = spans.named("tool")
     assert ok["tool"] == "current_time" and ok["outcome"] == "ok" and ok["status"] == "ok"
     assert unknown["outcome"] == "unknown" and unknown["status"] == "error"

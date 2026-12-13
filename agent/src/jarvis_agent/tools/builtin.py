@@ -2,6 +2,7 @@
 into the same ``ToolRegistry``.
 
 - ``current_time``: the local date, time and weekday.
+- ``read_logs``: a summary of Jarvis's own recent logs (``tools.logs``, #127); sensitive.
 - ``minimize_window``: asks the app to minimize its window, through the existing
   ``window.minimize`` command (ADR 0013): the closed command list stays the gate.
 """
@@ -11,6 +12,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from jarvis_agent.commands import AppCommand
+from jarvis_agent.tools.logs import READ_LOGS
 from jarvis_agent.tools.registry import Tool, ToolContext, ToolRegistry
 
 
@@ -38,6 +40,7 @@ BUILTIN: tuple[Tool[Any], ...] = (
         NoParams,
         current_time,
     ),
+    READ_LOGS,
     Tool(
         "minimize_window",
         "Minimize Jarvis's window to show the desktop. Only when the user asks for it.",
