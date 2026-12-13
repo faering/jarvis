@@ -171,7 +171,8 @@ trigger the same actions directly. The agent picks commands from fixed phrases f
 fast path, #223); with tool calling on, the model can also send them through a tool.
 
 **Tool calling** ([ADR 0019](adr/0019-llm-tool-calling.md), Proposed): the hot-path LLM can
-be offered tools from one registry (`jarvis_agent.tools`: `current_time`, `minimize_window`)
+be offered tools from one registry (`jarvis_agent.tools`: `current_time`, `minimize_window`,
+`read_logs` (sensitive, [reads the log folder](logging.md#jarvis-reads-its-logs)))
 in the OpenAI `tools` format. The loop runs the calls in the turn task, under a timeout, and
 feeds results and errors back, for at most `[tools] max_rounds` rounds. It is switched per
 model: `tools = true` in the catalogue, or `[tools] enabled = "on" | "off"`
