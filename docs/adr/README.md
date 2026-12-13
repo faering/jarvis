@@ -28,6 +28,7 @@ To change one, add a new ADR that supersedes it and update the old one's status.
 | [0021](0021-brain-memory-layers.md) | Memory layers for the brain: what's agreed, where episodes live, layers as research questions (open, #344) | Proposed |
 | [0022](0022-guardrails-for-a-self-improving-jarvis.md) | Guardrails for a self-improving Jarvis: local hooks for feedback, server-side checks, CODEOWNERS and its own GitHub App as the gate | Proposed |
 | [0023](0023-streaming-speech-to-text.md) | Streaming speech-to-text: Whisper per pause for partials, Smart Turn ends the turn, silence as the fallback | Proposed |
+| [0024](0024-capability-self-description.md) | The LLM's self-description from the resolved capabilities, and tools gated by capability | Proposed |
 
 Template:
 

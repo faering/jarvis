@@ -130,7 +130,12 @@ fails startup with every problem listed ([ADR 0007](adr/0007-layered-config-and-
 - **Capabilities** (`voice`, `vision`, `notes`, `todo`, `calendar`, `heavy_reasoning`) declare
   needs on hardware / backends / tools / state; the first satisfiable provider in `prefer`
   order wins, else the capability is disabled with a reason, never a crash.
-- `python -m jarvis_agent.config` prints the resolved config (secrets masked) and report.
+- **Self-description** ([ADR 0024](adr/0024-capability-self-description.md)): at startup the
+  report becomes two sentences in the system prompt, what Jarvis can do now and what it
+  can't, with plain reasons ("see (no camera, no AI accelerator)"), about 50-70 tokens. Tools
+  that need a disabled capability aren't offered.
+- `python -m jarvis_agent.config` prints the resolved config (secrets masked), the report and
+  the self-description.
 
 ## Boundaries
 - **Python** = agent/API + tools (Docker). **TS/React** = frontend. **Rust** = Tauri backend only.
@@ -165,14 +170,16 @@ add a message type, add it to the schema first, then use it on either side. Bump
 a breaking change.
 
 **The gate** ([ADR 0013](adr/0013-agent-decides-app-executes.md)): the agent decides, the app
-executes. The agent sends `command` {name} from a closed list (`window.minimize`); the app runs
-only names it knows, through its Rust side, and ignores the rest. Local input (Ctrl+M) may
-trigger the same actions directly. The agent picks commands from fixed phrases first (the
-fast path, #223); with tool calling on, the model can also send them through a tool.
+executes. The agent sends `command` {name, screen?} from a closed list (`window.minimize`,
+`presence.show`); the app runs only names it knows, through its Rust side, and ignores the
+rest. Local input (Ctrl+M) may trigger the same actions directly. The agent picks commands
+from fixed phrases first (the fast path, #223); with tool calling on, the model can also send
+them through a tool. The app announces its presence screens (`screens` {available, active}),
+so "show the orb" and the `show_presence` tool offer only those ids (#144).
 
 **Tool calling** ([ADR 0019](adr/0019-llm-tool-calling.md), Proposed): the hot-path LLM can
 be offered tools from one registry (`jarvis_agent.tools`: `current_time`, `minimize_window`,
-`read_logs` (sensitive, [reads the log folder](logging.md#jarvis-reads-its-logs)))
+`read_logs` (sensitive, [reads the log folder](logging.md#jarvis-reads-its-logs)), `show_presence`)
 in the OpenAI `tools` format. The loop runs the calls in the turn task, under a timeout, and
 feeds results and errors back, for at most `[tools] max_rounds` rounds. It is switched per
 model: `tools = true` in the catalogue, or `[tools] enabled = "on" | "off"`
