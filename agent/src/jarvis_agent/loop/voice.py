@@ -27,6 +27,12 @@ every event of the turn. An offloaded reply is spoken later under its original i
 Each turn is also a ``turn`` span (``jarvis_agent.tracing``) with child spans for its
 stages (``stt``, ``route``, ``llm``; the speech queue adds ``tts`` and ``playback``).
 
+Tool calling (#128, ADR 0018): with a ``ToolRegistry``, the hot-path LLM is offered its
+tools. The calls it makes run in the turn task (one ``tool`` span each) and their results go
+back to it, for at most ``max_tool_rounds`` rounds (an ``llm`` span each); then it must
+answer in words. The fixed phrases of ``jarvis_agent.commands`` stay the fast path, before
+the model.
+
 Continuing a cut-off turn (#294): the loop keeps the last voice turn (``_Heard``: its
 utterance, when it ended, and, written by that turn's own task, its transcript and memory
 turns). A ``Wake`` while that turn's reply is routed or spoken, less than
@@ -41,12 +47,12 @@ import contextlib
 import dataclasses
 import logging
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from jarvis_agent import commands, tracing
-from jarvis_agent.backends import STT, BackendError, ChatMessage
+from jarvis_agent.backends import LLM, STT, BackendError, ChatMessage, ToolCall, ToolLLM
 from jarvis_agent.logs import TRACE, kv, new_trace_id, reset_trace_id, set_trace_id
 from jarvis_agent.loop.events import (
     Command,
@@ -57,9 +63,10 @@ from jarvis_agent.loop.events import (
     Transcript,
 )
 from jarvis_agent.loop.source import AudioSource, Cancel, SourceEvent, Utterance, Wake
-from jarvis_agent.routing import Reply, Route, Router, Task
+from jarvis_agent.routing import Provider, Reply, Route, Router, Task
 from jarvis_agent.speech import SpeechQueue
 from jarvis_agent.store import ConversationMemory, StoreError, Turn
+from jarvis_agent.tools import TOOL_HINT, ToolContext, ToolRegistry
 
 log = logging.getLogger(__name__)
 
@@ -71,6 +78,7 @@ CONTEXT_TURNS = 10  # recent conversation turns sent to the LLM
 MAX_OFFLOADS = 4  # heavy tasks running or waiting to be spoken
 MAX_INPUTS = 32  # utterances/wakes queued but not yet handled
 CONTINUE_WINDOW_S = 6.0  # a press this soon after a voice turn ended continues it (#294)
+MAX_TOOL_ROUNDS = 2  # model turns that may call tools before it must answer (#128)
 
 
 class LoopBusy(Exception):
@@ -79,6 +87,7 @@ class LoopBusy(Exception):
 
 SORRY = "Sorry, I can't answer that right now."
 BUSY = "I'm still working on your earlier requests. Please ask again in a moment."
+DONE = "Done."  # a tool ran and the model said nothing
 
 
 @dataclass(frozen=True)
@@ -169,11 +178,15 @@ class VoiceLoop:
         max_inputs: int = MAX_INPUTS,
         continue_window_s: float = CONTINUE_WINDOW_S,
         clock: Callable[[], float] = time.monotonic,
+        tools: ToolRegistry | None = None,
+        max_tool_rounds: int = MAX_TOOL_ROUNDS,
     ) -> None:
         if max_offloads < 1:
             raise ValueError("max_offloads must be >= 1")
         if max_inputs < 1:
             raise ValueError("max_inputs must be >= 1")
+        if max_tool_rounds < 1:
+            raise ValueError("max_tool_rounds must be >= 1")
         self._router = router
         self._speech = speech
         self._stt = stt
@@ -188,6 +201,9 @@ class VoiceLoop:
         self._clock = clock
         self._heard: _Heard | None = None  # the last turn, if it was a voice turn
         self._continuing: _Heard | None = None  # the turn the next utterance continues
+        self._tools = tools  # None = tool calling off (ADR 0018)
+        self._max_tool_rounds = max_tool_rounds
+        self._tools_refused = False  # the LLM server rejected ``tools``: stop offering them
 
         self._inbox: asyncio.Queue[_Message] = asyncio.Queue()
         self._state = LoopState.IDLE
@@ -540,7 +556,9 @@ class VoiceLoop:
     async def _stream(
         self, generation: int, messages: list[ChatMessage], heard: _Heard | None = None
     ) -> int:
-        """Hot path: stream the local LLM into speech as it generates."""
+        """Hot path: stream the local LLM into speech as it generates. With tools on, the
+        model may call tools first (``_rounds``); its text is spoken as it comes, in every
+        round."""
         provider = self._router.hot()
         llm = provider.backend
         assert llm is not None  # hot() only returns available providers
@@ -549,23 +567,10 @@ class VoiceLoop:
         self._post(generation, StateChanged(LoopState.SPEAKING))
         parts: list[str] = []
         started = time.monotonic()
-        span = tracing.start_span(
-            "llm", provider=provider.name, layer=provider.layer, model=_model(llm)
-        )
+        ran_tools = False
         try:
-            async for delta in llm.stream(messages):
-                if not parts:
-                    span.mark("first_token")
-                    log.debug("first token", extra=kv(latency_ms=_ms_since(started)))
-                parts.append(delta)
-                self._speech.feed(turn, delta)
-                self._post(generation, ReplyText(delta=delta))
-        except BaseException as exc:
-            span.fail(exc)
-            span.set(chars=len("".join(parts)))
-            span.end()
-            if not isinstance(exc, BackendError):
-                raise
+            ran_tools = await self._rounds(generation, provider, messages, turn, parts, heard)
+        except BackendError:
             log.error("local LLM failed", exc_info=True, extra=kv(chars=len("".join(parts))))
             if not parts:  # nothing said yet: apologise, and don't remember the apology
                 self._speech.feed(turn, SORRY)
@@ -574,11 +579,11 @@ class VoiceLoop:
                 self._post(generation, ReplyText(text=SORRY, done=True, spoken=spoken))
                 return turn
             # Cut off mid-reply: what was already said is kept and remembered.
+        if not parts and ran_tools:  # e.g. it minimized the window and said nothing
+            self._say(generation, turn, parts, DONE)
         self._speech.end_turn(turn)
         spoken = self._spoken(turn, accepted, dropped)
         text = "".join(parts)
-        span.set(chars=len(text))
-        span.end()  # a no-op if it failed above
         log.debug("reply streamed", extra=kv(duration_ms=_ms_since(started), chars=len(text)))
         log.log(TRACE, "reply text", extra=kv(text=text))
         remembered = await self._remember(text)  # best-effort: done is sent even if it fails
@@ -586,6 +591,129 @@ class VoiceLoop:
             heard.memory_ids.append(remembered.id)
         self._post(generation, ReplyText(text=text, done=True, spoken=spoken))
         return turn
+
+    async def _rounds(
+        self,
+        generation: int,
+        provider: Provider[LLM],
+        messages: list[ChatMessage],
+        turn: int,
+        parts: list[str],
+        heard: _Heard | None,
+    ) -> bool:
+        """The model's rounds of one hot turn; returns whether any tool ran. Without tools
+        (off, or a backend that can't take them) it is one plain stream. With tools, each
+        round may call some: they run here, in the turn task, and their results (or errors)
+        go back to the model. After ``max_tool_rounds`` rounds with calls, a last round
+        without tools must answer in words."""
+        llm = provider.backend
+        assert llm is not None
+        registry = self._tools if self._tools_usable(llm) else None
+        if registry is None:
+            await self._llm_round(generation, provider, messages, None, turn, parts)
+            return False
+        messages = _with_hint(messages, TOOL_HINT)
+        context = self._tool_context(generation, heard)
+        ran = False
+        for round_ in range(self._max_tool_rounds + 1):
+            offered = registry.specs() if round_ < self._max_tool_rounds else []
+            said = len(parts)
+            try:
+                calls = await self._llm_round(generation, provider, messages, offered, turn, parts)
+            except BackendError as exc:
+                if exc.status_code != 400 or len(parts) > said or round_ > 0:
+                    raise
+                # The server refuses ``tools`` (a model without tool support): stop offering.
+                log.warning("the LLM refused tools, answering without them", exc_info=True)
+                self._tools_refused = True
+                await self._llm_round(generation, provider, messages, None, turn, parts)
+                return ran
+            if not calls:
+                return ran
+            if not offered:
+                log.warning("tool calls past the last round ignored", extra=kv(count=len(calls)))
+                return ran
+            text = "".join(parts[said:])
+            messages = [
+                *messages,
+                {
+                    "role": "assistant",
+                    "content": text,
+                    "tool_calls": [c.as_openai() for c in calls],
+                },
+            ]
+            for call in calls:
+                result = await registry.run(call, context)
+                ran = True
+                messages.append(
+                    {"role": "tool", "tool_call_id": call.id, "content": result.content}
+                )
+        return ran
+
+    async def _llm_round(
+        self,
+        generation: int,
+        provider: Provider[LLM],
+        messages: list[ChatMessage],
+        tools: list[dict[str, Any]] | None,
+        turn: int,
+        parts: list[str],
+    ) -> list[ToolCall]:
+        """One model call, its text streamed into speech and the UI (appended to ``parts``);
+        returns the tool calls it made. ``tools=None``: a plain ``stream``."""
+        llm = provider.backend
+        assert llm is not None
+        said = len(parts)
+        calls: list[ToolCall] = []
+        started = time.monotonic()
+        attributes: dict[str, Any] = {"provider": provider.name, "layer": provider.layer}
+        if tools is not None:
+            attributes["tools"] = len(tools)
+        with tracing.span("llm", model=_model(llm), **attributes) as span:
+            if tools is None:
+                chunks: AsyncIterator[str | ToolCall] = llm.stream(messages)
+            else:
+                chunks = cast(ToolLLM, llm).stream_turn(messages, tools)
+            try:
+                async for chunk in chunks:
+                    if isinstance(chunk, ToolCall):
+                        calls.append(chunk)
+                        continue
+                    if len(parts) == said:
+                        span.mark("first_token")
+                        log.debug("first token", extra=kv(latency_ms=_ms_since(started)))
+                        if parts and not parts[-1][-1:].isspace() and not chunk[:1].isspace():
+                            chunk = " " + chunk  # a new round's text after an earlier one
+                    self._say(generation, turn, parts, chunk)
+            finally:
+                span.set(chars=len("".join(parts[said:])))
+                if calls:
+                    span.set(tool_calls=len(calls))
+        return calls
+
+    def _say(self, generation: int, turn: int, parts: list[str], delta: str) -> None:
+        parts.append(delta)
+        self._speech.feed(turn, delta)
+        self._post(generation, ReplyText(delta=delta))
+
+    def _tools_usable(self, llm: object) -> bool:
+        return (
+            self._tools is not None
+            and not self._tools_refused
+            and callable(getattr(llm, "stream_turn", None))
+        )
+
+    def _tool_context(self, generation: int, heard: _Heard | None) -> ToolContext:
+        """What this turn's tools may do: an app command goes out through the actor, so a
+        barge-in drops it like any other event of the turn."""
+
+        def send_command(command: commands.AppCommand) -> None:
+            log.info("app command", extra=kv(command=command.value, by="tool"))
+            if heard is not None:
+                heard.continuable = False  # the app already ran it
+            self._post(generation, Command(command.value))
+
+        return ToolContext(send_command=send_command)
 
     async def _context(self, budget: int | None) -> list[ChatMessage]:
         """System prompt + the recent turns (the new utterance is the last one)."""
@@ -704,6 +832,14 @@ class VoiceLoop:
 def _model(backend: object) -> str:
     """The model a backend serves, for spans: its ``model``, else its class name."""
     return str(getattr(backend, "model", None) or type(backend).__name__)
+
+
+def _with_hint(messages: list[ChatMessage], hint: str) -> list[ChatMessage]:
+    """``messages`` with ``hint`` added to the system prompt (or as one, if there is none)."""
+    if messages and messages[0]["role"] == "system":
+        system: ChatMessage = {"role": "system", "content": f"{messages[0]['content']} {hint}"}
+        return [system, *messages[1:]]
+    return [{"role": "system", "content": hint}, *messages]
 
 
 def _joined(*parts: str) -> str:

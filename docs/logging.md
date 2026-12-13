@@ -180,7 +180,9 @@ retention and `--turn` filter, and is written off the hot path by the logging th
   `duration_ms`, `status` (`ok`, `error` + `error.type`, `cancelled` on a barge-in), then
   the span's own attributes. The line's timestamp is when the span ended.
 - **Spans:** `turn` (root: wake or utterance until Idle; `source`, `outcome`), `stt`,
-  `route`, `llm` (`provider`, `layer`, `model`, `first_token_ms`, `chars`), `heavy_llm`,
+  `route`, `llm` (`provider`, `layer`, `model`, `first_token_ms`, `chars`; with tools on,
+  one per round with `tools` offered and `tool_calls` made), `tool` per tool call (`tool`,
+  `outcome`, `chars`), `heavy_llm`,
   `tts` and `playback` per spoken chunk, `ws.request` per WebSocket frame, `wake` per wake
   word detection (`model`, `score`, `threshold`, `started`; its turn continues the trace).
   An offloaded reply spoken later is a second `turn` root (`source=offloaded`) in the same

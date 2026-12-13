@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from test_loop import JOINED, WEATHER, ScriptLLM, ScriptSTT, cut_off, running
+from test_tools import ToolScriptLLM, call
 
 from jarvis_agent import tracing
 from jarvis_agent.config import load_config
@@ -17,6 +18,7 @@ from jarvis_agent.logs import LineFormatter, traced
 from jarvis_agent.logs.format import ATTRIBUTES
 from jarvis_agent.loop import Utterance, Wake
 from jarvis_agent.main import app
+from jarvis_agent.tools import builtin_tools
 
 
 class Spans(logging.Handler):
@@ -179,6 +181,25 @@ async def test_a_voice_turn_is_one_trace_with_a_span_per_stage(spans: Spans) -> 
     assert llm["chars"] == len("Hello there.") and "first_token_ms" in llm
     assert spans.one("route")["route"] == "hot"
     assert spans.named("playback")[0]["bytes"] > 0
+
+
+@pytest.mark.anyio
+async def test_a_tool_turn_has_an_llm_span_per_round_and_a_tool_span_per_call(
+    spans: Spans,
+) -> None:
+    llm = ToolScriptLLM([call("current_time", id="a"), call("nope", id="b")], ["Two."])
+    async with running(llm, tools=builtin_tools()) as h:
+        h.loop.say("what time is it")
+        await h.events.until_idle_after(1)
+    turn = spans.one("turn")
+    rounds = spans.named("llm")
+    assert [(r["tools"], r.get("tool_calls")) for r in rounds] == [(2, 2), (2, None)]
+    ok, unknown = spans.named("tool")
+    assert ok["tool"] == "current_time" and ok["outcome"] == "ok" and ok["status"] == "ok"
+    assert unknown["outcome"] == "unknown" and unknown["status"] == "error"
+    assert unknown["error.type"] == "unknown"
+    for span in (*rounds, ok, unknown):
+        assert span["trace_id"] == turn["trace_id"] and span["parent_id"] == turn["span_id"]
 
 
 @pytest.mark.anyio

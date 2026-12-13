@@ -166,5 +166,12 @@ a breaking change.
 **The gate** ([ADR 0013](adr/0013-agent-decides-app-executes.md)): the agent decides, the app
 executes. The agent sends `command` {name} from a closed list (`window.minimize`); the app runs
 only names it knows, through its Rust side, and ignores the rest. Local input (Ctrl+M) may
-trigger the same actions directly. For now the agent picks commands from fixed phrases; the
-model is meant to decide (#223).
+trigger the same actions directly. The agent picks commands from fixed phrases first (the
+fast path, #223); with tool calling on, the model can also send them through a tool.
+
+**Tool calling** ([ADR 0018](adr/0018-llm-tool-calling.md), Proposed): the hot-path LLM can
+be offered tools from one registry (`jarvis_agent.tools`: `current_time`, `minimize_window`)
+in the OpenAI `tools` format. The loop runs the calls in the turn task, under a timeout, and
+feeds results and errors back, for at most `[tools] max_rounds` rounds. It is switched per
+model: `tools = true` in the catalogue, or `[tools] enabled = "on" | "off"`
+(`JARVIS_TOOLS`). Off for qwen2.5 1.5B until `models tools` measures it.

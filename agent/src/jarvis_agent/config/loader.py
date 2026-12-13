@@ -47,6 +47,7 @@ ENV_KEYS: dict[str, tuple[str, ...]] = {
     "JARVIS_MIC_DEVICE": ("listening", "mic_device"),
     "JARVIS_WAKE_WORD": ("wake_word", "enabled"),
     "JARVIS_WAKE_THRESHOLD": ("wake_word", "threshold"),
+    "JARVIS_TOOLS": ("tools", "enabled"),
 }
 ENV_PREFIXES = {"JARVIS_HW_": "hardware", "JARVIS_CAP_": "capabilities", "JARVIS_MODEL_": "models"}
 RUNTIME_ENV = {"_URL": "base_url", "_API_KEY": "api_key"}  # JARVIS_RUNTIME_<NAME><suffix>
@@ -152,7 +153,8 @@ def _env_leaves(env: Mapping[str, str]) -> Leaves:
             continue
         if var in ENV_KEYS:
             path = ENV_KEYS[var]
-            leaves[path] = (value.lower() if path[-1] in LOWERCASE else value, f"env {var}")
+            lower = path[-1] in LOWERCASE or path == ("tools", "enabled")
+            leaves[path] = (value.lower() if lower else value, f"env {var}")
             continue
         if var.startswith("JARVIS_RUNTIME_"):
             name = var.removeprefix("JARVIS_RUNTIME_")

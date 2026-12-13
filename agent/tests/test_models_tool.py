@@ -8,8 +8,10 @@ import json
 import httpx
 import pytest
 
-from jarvis_agent.models.__main__ import main
+from jarvis_agent.backends import ToolCall
+from jarvis_agent.models.__main__ import main, score
 from jarvis_agent.models.probe import chat, ollama_root
+from jarvis_agent.tools import builtin_tools
 
 OLLAMA_ENV = {"JARVIS_RUNTIME_OLLAMA_URL": "http://ollama:11434/v1"}
 
@@ -225,6 +227,52 @@ def test_bench_markdown_has_every_answer() -> None:
 def test_bench_refuses_non_llm_models() -> None:
     rc, _, err = run(["bench", "piper-lessac-medium"])
     assert rc == 2 and "bench needs llms" in err
+
+
+def tool_caller(seen: list | None = None) -> httpx.MockTransport:
+    """A fake OpenAI-compatible server whose model calls current_time for anything with
+    "time" in it, and otherwise answers in words (so it misses minimize and dates)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/chat/completions"
+        body = json.loads(request.content)
+        if seen is not None:
+            seen.append(body)
+        question = body["messages"][-1]["content"].lower()
+        if "time" in question:
+            call = {"id": "c", "index": 0, "function": {"name": "current_time", "arguments": "{}"}}
+            delta: dict = {"tool_calls": [call]}
+        else:
+            delta = {"content": "Sure."}
+        sse = f"data: {json.dumps({'choices': [{'delta': delta}]})}\n\ndata: [DONE]\n\n"
+        return httpx.Response(200, text=sse)
+
+    return httpx.MockTransport(handler)
+
+
+def test_tools_scores_tool_choice_per_model() -> None:
+    seen: list = []
+    rc, out, _ = run(["tools", "qwen2.5-1.5b"], transport=tool_caller(seen))
+    assert rc == 0
+    # 12 prompts: right on "time" and 5 of the 6 no-tool prompts ("timezone" says time),
+    # it misses the date, weekday and the 3 minimize prompts.
+    assert "qwen2.5-1.5b  50% (6/12)" in out
+    assert "timezone: false_call (expected none, got current_time)" in out
+    assert "minimize: miss (expected minimize_window, got no tool)" in out
+    names = [t["function"]["name"] for t in seen[0]["tools"]]
+    assert names == ["current_time", "minimize_window"]
+    assert seen[0]["model"] == "qwen2.5:1.5b" and "tools" in seen[0]["messages"][0]["content"]
+
+
+def test_tools_scores_wrong_tools_and_bad_arguments() -> None:
+    registry = builtin_tools()
+    assert score("current_time", [ToolCall("a", "minimize_window", "{}")], registry) == (
+        "wrong_tool"
+    )
+    assert score("current_time", [ToolCall("a", "current_time", '{"x": 1}')], registry) == (
+        "bad_args"
+    )
+    assert score("none", [], registry) == "correct"
 
 
 def test_other_runtimes_use_the_openai_stream_with_approximate_tokens() -> None:

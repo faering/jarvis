@@ -8,6 +8,7 @@ runs too (``jarvis_agent.logs.watch``). Audio output defaults to
 when the ``mic`` hardware is present (or ``[listening] mic_device`` is ``wav:<path>``, a
 file as the mic for tests); ``Runtime.start_listening()`` starts a turn. With
 ``[wake_word] enabled``, the wake word detector shares the mic stream and calls it too.
+With tool calling on (``[tools]``, ADR 0018), the loop offers the built-in tools.
 
 ``start_logging()`` configures logging from the ``[logging]`` config section; ``lifespan``
 calls it unless the entrypoint (``python -m jarvis_agent``) already did.
@@ -43,6 +44,7 @@ from jarvis_agent.models import ModelEntry, load_catalogue
 from jarvis_agent.routing import Router, build_router
 from jarvis_agent.speech import AudioSink, NullSink, SpeechQueue
 from jarvis_agent.store import State, StoreSettings, open_state
+from jarvis_agent.tools import ToolRegistry, ToolSettings, builtin_tools
 from jarvis_agent.version import build_info
 
 log = logging.getLogger(__name__)
@@ -143,6 +145,8 @@ async def start_runtime(
             backends.stt,
             state.memory,
             continue_window_s=listening.continue_window_s,
+            tools=_tools(config),
+            max_tool_rounds=(config.tools if config else ToolSettings()).max_rounds,
         )
         loop.start()
         stack.push_async_callback(loop.aclose)
@@ -170,6 +174,15 @@ async def start_runtime(
         if wake is not None:
             wake.start(runtime.start_listening)  # the same entry as tap to talk
         return runtime
+
+
+def _tools(config: JarvisConfig | None) -> ToolRegistry | None:
+    """The built-in tools, if tool calling is on for this device's LLM (ADR 0018)."""
+    enabled = config is not None and config.tool_calling()
+    log.info("tool calling", extra=kv(enabled=enabled))
+    if config is None or not enabled:
+        return None
+    return builtin_tools(timeout_s=config.tools.timeout_s)
 
 
 def _attach_mic(

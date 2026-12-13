@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 import httpx
 import pytest
 
-from jarvis_agent.backends import BackendError, ChatMessage
+from jarvis_agent.backends import BackendError, ChatMessage, ToolCall
 from jarvis_agent.backends.openai_compat import OpenAILLM, OpenAISTT, OpenAITTS
 
 pytestmark = pytest.mark.anyio
@@ -197,3 +197,89 @@ async def test_stream_non_string_delta_raises() -> None:
 
     with pytest.raises(BackendError, match="malformed stream event"):
         _ = [chunk async for chunk in OpenAILLM(_client(handler), "qwen").stream(MESSAGES)]
+
+
+# ---- tool calling (#128) -------------------------------------------------------------------
+
+TOOLS = [{"type": "function", "function": {"name": "current_time", "parameters": {}}}]
+
+
+def _event(**delta: object) -> str:
+    return json.dumps({"choices": [{"delta": delta}]})
+
+
+async def _turn(body: bytes, tools: list | None = None, seen: list | None = None) -> list:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(json.loads(request.content))
+        return httpx.Response(200, content=body)
+
+    llm = OpenAILLM(_client(handler), "qwen")
+    return [chunk async for chunk in llm.stream_turn(MESSAGES, TOOLS if tools is None else tools)]
+
+
+async def test_stream_turn_assembles_openai_style_partial_tool_calls() -> None:
+    seen: list = []
+    body = _sse(
+        _event(content="One moment."),
+        _event(tool_calls=[{"index": 0, "id": "call_a", "function": {"name": "note"}}]),
+        _event(tool_calls=[{"index": 0, "function": {"arguments": '{"ti'}}]),
+        _event(tool_calls=[{"index": 0, "function": {"arguments": 'tle": 1}'}}]),
+        _event(tool_calls=[{"index": 1, "id": "call_b", "function": {"name": "current_time"}}]),
+        '{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
+        "[DONE]",
+    )
+
+    chunks = await _turn(body, seen=seen)
+
+    assert chunks == [
+        "One moment.",
+        ToolCall("call_a", "note", '{"title": 1}'),
+        ToolCall("call_b", "current_time", ""),
+    ]
+    assert seen[0]["tools"] == TOOLS and seen[0]["stream"] is True
+
+
+async def test_stream_turn_takes_ollama_style_whole_calls() -> None:
+    # Ollama sends each call whole, numbering each chunk's calls from 0.
+    def whole(call_id: str, name: str) -> str:
+        function = {"name": name, "arguments": "{}"}
+        call = {"id": call_id, "index": 0, "type": "function", "function": function}
+        return _event(content="", tool_calls=[call])
+
+    body = _sse(whole("call_1", "current_time"), whole("call_2", "minimize_window"), "[DONE]")
+
+    assert await _turn(body) == [
+        ToolCall("call_1", "current_time", "{}"),
+        ToolCall("call_2", "minimize_window", "{}"),
+    ]
+
+
+async def test_stream_turn_without_tools_sends_none_and_streams_text() -> None:
+    seen: list = []
+    body = _sse(_event(content="hi"), "[DONE]")
+    assert await _turn(body, tools=[], seen=seen) == ["hi"]
+    assert "tools" not in seen[0]
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        _event(tool_calls={"index": 0}),
+        _event(tool_calls=[{"index": 0, "id": "x", "function": {}}]),  # no name
+        '{"choices":[{"delta":"text"}]}',
+    ],
+)
+async def test_stream_turn_malformed_tool_calls_raise(event: str) -> None:
+    with pytest.raises(BackendError):
+        await _turn(_sse(event, "[DONE]"))
+
+
+async def test_stream_turn_http_error_keeps_the_status() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "model does not support tools"})
+
+    llm = OpenAILLM(_client(handler), "gemma")
+    with pytest.raises(BackendError) as raised:
+        _ = [chunk async for chunk in llm.stream_turn(MESSAGES, TOOLS)]
+    assert raised.value.status_code == 400

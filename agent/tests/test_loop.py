@@ -34,6 +34,7 @@ from jarvis_agent.routing import ComputeLayer, Provider, Reply, Router, Task
 from jarvis_agent.speech import SpeechQueue
 from jarvis_agent.store import ConversationMemory, State, StoreSettings, Turn, open_state
 from jarvis_agent.store.base import Role
+from jarvis_agent.tools import ToolRegistry
 
 pytestmark = pytest.mark.anyio
 
@@ -233,6 +234,8 @@ async def running(
     memory: Callable[[State], ConversationMemory] | None = None,
     clock: Callable[[], float] | None = None,
     continue_window_s: float = CONTINUE_WINDOW_S,
+    tools: ToolRegistry | None = None,
+    max_tool_rounds: int = 2,
 ) -> AsyncIterator[Harness]:
     state = await open_state(StoreSettings(db=":memory:"))
     router = Router(
@@ -261,6 +264,8 @@ async def running(
         max_offloads=max_offloads,
         continue_window_s=continue_window_s,
         clock=clock or time.monotonic,
+        tools=tools,
+        max_tool_rounds=max_tool_rounds,
     )
     events = Recorder()
     loop.subscribe(events)
