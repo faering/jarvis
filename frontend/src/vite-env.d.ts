@@ -11,6 +11,8 @@ interface ImportMetaEnv {
   readonly VITE_DEFAULT_SCREEN?: string;
   /** Tap-to-talk key, a KeyboardEvent.code (Space, F2, ...); default Space (ADR 0014). */
   readonly VITE_TALK_KEY?: string;
+  /** Screen switcher bar and swipe: 1 or 0; default on in dev builds only (#144). */
+  readonly VITE_SCREEN_CONTROLS?: string;
 }
 
 interface ImportMeta {

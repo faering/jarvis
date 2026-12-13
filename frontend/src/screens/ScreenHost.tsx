@@ -2,7 +2,6 @@ import {
   lazy,
   Suspense,
   useRef,
-  useState,
   type ComponentType,
   type LazyExoticComponent,
   type PointerEvent,
@@ -16,7 +15,7 @@ import {
   type ScreenId,
   type ScreenProps,
 } from "./catalogue.ts";
-import { saveScreen, stepScreen, type KeyValueStore } from "./selection.ts";
+import { stepScreen } from "./selection.ts";
 
 // One lazy component per catalogue entry: a screen's code loads when first shown.
 const LAZY_SCREENS = Object.fromEntries(
@@ -28,8 +27,11 @@ const TAP_PX = 12;
 
 export interface ScreenHostProps {
   presence: Presence;
-  initialScreen: ScreenId;
-  store: KeyValueStore | null;
+  /** The screen shown; the owner keeps it (voice, swipe and the switcher change it). */
+  screen: ScreenId;
+  onScreenChange: (next: ScreenId) => void;
+  /** The prototype switcher bar and swipe (dev builds, or `?controls=1`; #144). */
+  controls?: boolean;
   demo: boolean;
   onDemoChange: (on: boolean) => void;
   /** Tap on the screen (advances the demo, or opens the keyboard input). */
@@ -43,13 +45,15 @@ export interface ScreenHostProps {
 }
 
 /**
- * Shows one screen from the catalogue, switched by swipe or the small control
- * bar; the choice is remembered. Only the shown screen is mounted.
+ * Shows one screen from the catalogue: the one the agent asked for by voice
+ * (#144), or, with `controls`, chosen by swipe or the small control bar. Only
+ * the shown screen is mounted.
  */
 export function ScreenHost({
   presence,
-  initialScreen,
-  store,
+  screen,
+  onScreenChange: choose,
+  controls = true,
   demo,
   onDemoChange,
   onTap,
@@ -57,13 +61,7 @@ export function ScreenHost({
   awake = false,
   dimAfterS = 60,
 }: ScreenHostProps) {
-  const [screen, setScreen] = useState(initialScreen);
   const start = useRef<{ x: number; y: number } | null>(null);
-
-  const choose = (next: ScreenId) => {
-    setScreen(next);
-    saveScreen(store, next);
-  };
 
   const onPointerDown = (e: PointerEvent) => {
     start.current = { x: e.clientX, y: e.clientY };
@@ -74,7 +72,7 @@ export function ScreenHost({
     if (!from) return;
     const dx = e.clientX - from.x;
     const dy = e.clientY - from.y;
-    if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
+    if (controls && Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
       choose(stepScreen(screen, dx < 0 ? 1 : -1));
     } else if (Math.abs(dx) < TAP_PX && Math.abs(dy) < TAP_PX) {
       onTap();
@@ -111,31 +109,33 @@ export function ScreenHost({
         </div>
       )}
       {input}
-      <nav
-        className="switcher"
-        aria-label="Screens"
-        onPointerDown={(e) => e.stopPropagation()}
-        onPointerUp={(e) => e.stopPropagation()}
-      >
-        {SCREEN_IDS.map((id) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={id === screen}
-            onClick={() => choose(id)}
-          >
-            {SCREENS[id].name}
-          </button>
-        ))}
-        <button
-          type="button"
-          aria-pressed={demo}
-          onClick={() => onDemoChange(!demo)}
+      {controls && (
+        <nav
+          className="switcher"
+          aria-label="Screens"
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
         >
-          Demo
-        </button>
-        <span className="switcher-state">{describePresence(presence)}</span>
-      </nav>
+          {SCREEN_IDS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={id === screen}
+              onClick={() => choose(id)}
+            >
+              {SCREENS[id].name}
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-pressed={demo}
+            onClick={() => onDemoChange(!demo)}
+          >
+            Demo
+          </button>
+          <span className="switcher-state">{describePresence(presence)}</span>
+        </nav>
+      )}
     </div>
   );
 }
