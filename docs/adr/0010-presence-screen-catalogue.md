@@ -30,8 +30,9 @@ job is still to come: showing panels (weather, today, diagrams) on request or wh
 ## Consequences
 - The agent learns the available screens from the app (the `screens` message, #144), never a
   hardcoded list.
-- The prototype switcher bar and swipe stay for dev builds (`?controls=1`,
-  `VITE_SCREEN_CONTROLS`); in production the user switches by voice (#144).
+- The switcher bar and swipe stay visible in every build while development uses a mouse,
+  next to switching by voice (#144); `?controls=0` or `VITE_SCREEN_CONTROLS=0` hides them.
+  Hiding them by default waits for the handheld, where voice is the only way.
 - The mix of idle vs active screens (#133 option 6) can be revisited as a catalogue entry.
 
 ## Revisit when
