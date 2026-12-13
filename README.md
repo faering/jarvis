@@ -17,6 +17,7 @@ its own screen.
 | Try or change its models | [Models](docs/models.md) |
 | Read its logs | [Logging](docs/logging.md) |
 | Know why it's built this way | [Decisions](docs/adr/README.md) |
+| Choose the handheld parts | [Screen](docs/hardware/screen.md), [speaker](docs/hardware/speaker.md), [battery](docs/hardware/battery.md) |
 | See how a change travels from code to the Pi | [Delivery chain](docs/understand/delivery-chain.md) |
 
 ## What it is
@@ -85,7 +86,7 @@ agent/                    Python: Jarvis core, the deployable agent
     store/                local persistent state (SQLite)
     logs/                 logging (docs/logging.md)
 deploy/pi/                the Pi's compose stack (agent, Ollama, speaches)
-docs/                     architecture, setup, deploy, models, logging; adr/, experiments/
+docs/                     architecture, setup, deploy, models, logging; adr/, experiments/, hardware/
 frontend/                 Tauri app: TS/React UI + src-tauri/ (Rust)
   src/                    agent client, presence screens, conversation, logging
 packages/                 shared TS: protocol (the WebSocket schema), config
