@@ -204,6 +204,22 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "screens"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/screens"
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -407,9 +423,14 @@
       "type": "object",
       "properties": {
         "name": {
-          "description": "What to do. window.minimize: minimize the app's window (it comes back from the taskbar).",
+          "description": "What to do. window.minimize: minimize the app's window (it comes back from the taskbar). presence.show: show the presence screen named by screen (ADR 0010, #144).",
           "type": "string",
-          "enum": ["window.minimize"]
+          "enum": ["window.minimize", "presence.show"]
+        },
+        "screen": {
+          "description": "presence.show only: the id of a screen from the app's catalogue, as the app announced it in screens. The app ignores an id it doesn't know.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$"
         },
         "trace_id": {
           "description": "W3C trace id (32 lowercase hex) of the voice turn or request this frame belongs to, created by the agent; both sides log it (docs/logging.md). Absent outside a turn.",
@@ -425,6 +446,30 @@
         {
           "name": "window.minimize",
           "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"
+        },
+        {
+          "name": "presence.show",
+          "screen": "orb",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"
+        }
+      ],
+      "oneOf": [
+        {
+          "description": "No arguments.",
+          "properties": {
+            "name": {
+              "const": "window.minimize"
+            }
+          }
+        },
+        {
+          "description": "Needs screen.",
+          "properties": {
+            "name": {
+              "const": "presence.show"
+            }
+          },
+          "required": ["name", "screen"]
         }
       ]
     },
@@ -464,6 +509,33 @@
           "code": "log_budget",
           "message": "Logs are at 81% of their 20 GiB budget.",
           "active": false
+        }
+      ]
+    },
+    "screens": {
+      "description": "app -> agent: the presence screens the app has (ADR 0010) and the one shown, sent on connect and whenever the shown screen changes (#144). The agent offers only these ids (the presence.show command) and never hardcodes the catalogue. An older agent answers error unknown_type, which the app tolerates.",
+      "type": "object",
+      "properties": {
+        "available": {
+          "description": "Screen ids, in catalogue order; at most 16.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+          },
+          "maxItems": 16
+        },
+        "active": {
+          "description": "The id of the screen shown now.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+        }
+      },
+      "required": ["available"],
+      "examples": [
+        {
+          "available": ["face", "orb", "ambient"],
+          "active": "face"
         }
       ]
     }

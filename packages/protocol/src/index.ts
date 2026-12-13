@@ -22,6 +22,7 @@ export const MESSAGE_TYPES = [
   "command",
   "listen",
   "alert",
+  "screens",
 ] as const;
 
 export type MessageType = (typeof MESSAGE_TYPES)[number];
@@ -143,22 +144,53 @@ export function asError(payload: Record<string, unknown>): ErrorPayload {
  * newer agent can add one. INITIAL APPROACH, to revisit (#223): the agent picks them from
  * fixed phrases for now; the model is meant to decide.
  */
-export const COMMAND_NAMES = ["window.minimize"] as const;
+export const COMMAND_NAMES = ["window.minimize", "presence.show"] as const;
 
 export type CommandName = (typeof COMMAND_NAMES)[number];
 
-export interface CommandPayload {
-  name: CommandName;
-}
+/** `presence.show` carries the id of a screen the app announced in `screens` (#144). */
+export type CommandPayload =
+  { name: "window.minimize" } | { name: "presence.show"; screen: string };
 
-/** The command in a `command` payload, or null when its name is unknown or missing. */
+/** The schema's screen id pattern (`$defs.screens`, `$defs.command.screen`). */
+export const SCREEN_ID = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/**
+ * The command in a `command` payload, or null when its name is unknown or missing, or
+ * `presence.show` has no well-formed `screen`.
+ */
 export function asCommand(
   payload: Record<string, unknown>,
 ): CommandPayload | null {
-  const { name } = payload;
-  if (typeof name !== "string") return null;
-  if (!(COMMAND_NAMES as readonly string[]).includes(name)) return null;
-  return { name: name as CommandName };
+  const { name, screen } = payload;
+  if (name === "window.minimize") return { name };
+  if (name === "presence.show") {
+    return typeof screen === "string" && SCREEN_ID.test(screen)
+      ? { name, screen }
+      : null;
+  }
+  return null;
+}
+
+/** The presence screens the app has and the one shown (app -> agent, #144). */
+export interface ScreensPayload {
+  available: string[];
+  active?: string;
+}
+
+/**
+ * A `screens` frame (app to agent), sent on connect and whenever the shown screen
+ * changes, so the agent offers only these ids (ADR 0010). An older agent answers
+ * error `unknown_type`, which the app tolerates.
+ */
+export function screens(
+  available: readonly string[],
+  active?: string,
+  id: string | null = null,
+): Envelope {
+  const payload: Record<string, unknown> = { available: [...available] };
+  if (active !== undefined) payload.active = active;
+  return envelope("screens", id, payload);
 }
 
 /**
