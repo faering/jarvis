@@ -5,11 +5,13 @@ into the same ``ToolRegistry``.
 - ``read_logs``: a summary of Jarvis's own recent logs (``tools.logs``, #127); sensitive.
 - ``minimize_window``: asks the app to minimize its window, through the existing
   ``window.minimize`` command (ADR 0013): the closed command list stays the gate.
+- ``show_presence``: asks the app to show one of its presence screens (``presence.show``,
+  #144). Offered only once an app announced its screens, with their ids as the choices.
 """
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from jarvis_agent.commands import AppCommand
 from jarvis_agent.tools.logs import READ_LOGS
@@ -33,6 +35,29 @@ async def minimize_window(_: NoParams, context: ToolContext) -> str:
     return "The app was asked to minimize its window; the desktop shows."
 
 
+class ScreenParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    screen: str = Field(description="The screen's id.")
+
+
+def _has_screens(context: ToolContext) -> bool:
+    return context.screens is not None
+
+
+def _screen_choices(context: ToolContext) -> dict[str, tuple[str, ...]]:
+    return {"screen": context.screens.available if context.screens is not None else ()}
+
+
+async def show_presence(params: ScreenParams, context: ToolContext) -> str:
+    available = context.screens.available if context.screens is not None else ()
+    if params.screen not in available:
+        known = ", ".join(available) or "none"
+        return f"error: no screen {params.screen!r} (screens: {known})"
+    context.send_command(AppCommand.PRESENCE_SHOW, screen=params.screen)
+    return f"The app was asked to show the {params.screen} screen."
+
+
 BUILTIN: tuple[Tool[Any], ...] = (
     Tool(
         "current_time",
@@ -46,6 +71,14 @@ BUILTIN: tuple[Tool[Any], ...] = (
         "Minimize Jarvis's window to show the desktop. Only when the user asks for it.",
         NoParams,
         minimize_window,
+    ),
+    Tool(
+        "show_presence",
+        "Switch the screen Jarvis shows while idle (its presence). Only when the user asks.",
+        ScreenParams,
+        show_presence,
+        available=_has_screens,
+        choices=_screen_choices,
     ),
 )
 

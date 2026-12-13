@@ -64,6 +64,7 @@ from jarvis_agent.loop.events import (
 )
 from jarvis_agent.loop.source import AudioSource, Cancel, SourceEvent, Utterance, Wake
 from jarvis_agent.routing import Provider, Reply, Route, Router, Task
+from jarvis_agent.screens import AppScreens
 from jarvis_agent.speech import SpeechQueue
 from jarvis_agent.store import ConversationMemory, StoreError, Turn
 from jarvis_agent.tools import TOOL_HINT, ToolContext, ToolRegistry
@@ -204,6 +205,7 @@ class VoiceLoop:
         self._tools = tools  # None = tool calling off (ADR 0019)
         self._max_tool_rounds = max_tool_rounds
         self._tools_refused = False  # the LLM server rejected ``tools``: stop offering them
+        self.screens = AppScreens()  # what the connected apps can show (#144)
 
         self._inbox: asyncio.Queue[_Message] = asyncio.Queue()
         self._state = LoopState.IDLE
@@ -463,7 +465,7 @@ class VoiceLoop:
                 self._post(generation, StateChanged(LoopState.IDLE))  # nothing was said
             else:
                 self._post(generation, Transcript(text))
-                if (command := commands.match(text)) is not None:
+                if (command := commands.request(text, self.screens.current)) is not None:
                     if heard is not None:
                         heard.continuable = False  # the app already ran it
                     speech_turn = self._command(generation, command)
@@ -504,16 +506,17 @@ class VoiceLoop:
         budget = self._router.policy.max_hot_chars
         return await self._stream(generation, await self._context(budget), heard)
 
-    def _command(self, generation: int, command: commands.AppCommand) -> int:
+    def _command(self, generation: int, request: commands.CommandRequest) -> int:
         """A fixed phrase asked the app to do something: confirm it, then send the command.
         INITIAL APPROACH (ADR 0013, #223): the model isn't asked, and the exchange isn't
         remembered, since it's control rather than conversation."""
-        log.info("app command", extra=kv(command=command.value))
-        reply = commands.REPLIES[command]
+        command = request.command
+        log.info("app command", extra=kv(command=command.value, screen=request.screen or ""))
+        reply = request.reply
         speech_turn, spoken = self._say_turn(reply)
         self._post(generation, StateChanged(LoopState.SPEAKING))
         self._post(generation, ReplyText(text=reply, done=True, spoken=spoken))
-        self._post(generation, Command(command.value))
+        self._post(generation, Command(command.value, request.screen))
         return speech_turn
 
     async def _join(self, previous: _Heard, utterance: Utterance) -> str:
@@ -616,7 +619,7 @@ class VoiceLoop:
         context = self._tool_context(generation, heard)
         ran = False
         for round_ in range(self._max_tool_rounds + 1):
-            offered = registry.specs() if round_ < self._max_tool_rounds else []
+            offered = registry.specs(context) if round_ < self._max_tool_rounds else []
             said = len(parts)
             try:
                 calls = await self._llm_round(generation, provider, messages, offered, turn, parts)
@@ -707,13 +710,13 @@ class VoiceLoop:
         """What this turn's tools may do: an app command goes out through the actor, so a
         barge-in drops it like any other event of the turn."""
 
-        def send_command(command: commands.AppCommand) -> None:
-            log.info("app command", extra=kv(command=command.value, by="tool"))
+        def send_command(command: commands.AppCommand, *, screen: str | None = None) -> None:
+            log.info("app command", extra=kv(command=command.value, screen=screen or "", by="tool"))
             if heard is not None:
                 heard.continuable = False  # the app already ran it
-            self._post(generation, Command(command.value))
+            self._post(generation, Command(command.value, screen))
 
-        return ToolContext(send_command=send_command)
+        return ToolContext(send_command=send_command, screens=self.screens.current)
 
     async def _context(self, budget: int | None) -> list[ChatMessage]:
         """System prompt + the recent turns (the new utterance is the last one)."""

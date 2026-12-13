@@ -7,16 +7,37 @@ INITIAL APPROACH, to revisit (#223): a request is recognised by fixed phrases, m
 the whole utterance before the model runs. Ideally the model decides through tool calling,
 but the on-device model (1.5B on the CPU; the Hailo NPU isn't in use yet) can't be trusted
 with that. Only the wordings below work, in English. With tool calling on (#128, ADR 0019)
-the model can also send them (the ``minimize_window`` tool); these phrases stay the fast
-path, matched first.
+the model can also send them (the ``minimize_window`` and ``show_presence`` tools); these
+phrases stay the fast path, matched first.
+
+``presence.show`` takes a screen id (#144): "show the orb" matches only ids the connected
+app announced (``jarvis_agent.screens``), never a hardcoded list.
 """
 
 import re
+from dataclasses import dataclass
 from enum import StrEnum
+
+from jarvis_agent.screens import Screens
 
 
 class AppCommand(StrEnum):
     WINDOW_MINIMIZE = "window.minimize"
+    PRESENCE_SHOW = "presence.show"
+
+
+@dataclass(frozen=True)
+class CommandRequest:
+    """A command the user asked for, with its argument (``screen`` for ``presence.show``)."""
+
+    command: AppCommand
+    screen: str | None = None
+
+    @property
+    def reply(self) -> str:
+        if self.command is AppCommand.PRESENCE_SHOW:
+            return f"Showing the {self.screen}."
+        return REPLIES[self.command]
 
 
 # The whole utterance, after normalize(), must be one of these.
@@ -70,4 +91,22 @@ def match(text: str) -> AppCommand | None:
     for command, phrases in PHRASES.items():
         if phrase in phrases:
             return command
+    return None
+
+
+# "show the orb", "switch to the face screen", "go back to ambient": a verb, then a screen id.
+_SHOW_SCREEN = re.compile(
+    r"^(?:show(?: me)?|display|switch(?: back)? to|change to|go(?: back)? to|put on)"
+    r"(?: the| your)? ([a-z0-9_-]+)(?: screen| view)?$"
+)
+
+
+def request(text: str, screens: Screens | None = None) -> CommandRequest | None:
+    """The command ``text`` asks for, with its argument: a fixed phrase, or showing one of
+    the ``screens`` the app announced."""
+    if (command := match(text)) is not None:
+        return CommandRequest(command)
+    found = _SHOW_SCREEN.match(normalize(text))
+    if found is not None and screens is not None and found[1] in screens.available:
+        return CommandRequest(AppCommand.PRESENCE_SHOW, found[1])
     return None

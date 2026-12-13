@@ -20,6 +20,9 @@ from jarvis_agent.loop import Utterance, Wake
 from jarvis_agent.main import app
 from jarvis_agent.tools import BUILTIN, builtin_tools
 
+# show_presence is offered only once an app announced its screens
+OFFERED = sum(1 for tool in BUILTIN if tool.name != "show_presence")
+
 
 class Spans(logging.Handler):
     """Collects the ``span`` records: name, trace id and attributes."""
@@ -194,8 +197,8 @@ async def test_a_tool_turn_has_an_llm_span_per_round_and_a_tool_span_per_call(
     turn = spans.one("turn")
     rounds = spans.named("llm")
     assert [(r["tools"], r.get("tool_calls")) for r in rounds] == [
-        (len(BUILTIN), 2),
-        (len(BUILTIN), None),
+        (OFFERED, 2),
+        (OFFERED, None),
     ]
     ok, unknown = spans.named("tool")
     assert ok["tool"] == "current_time" and ok["outcome"] == "ok" and ok["status"] == "ok"

@@ -20,6 +20,7 @@ from jarvis_agent.loop import (
     VoiceLoop,
 )
 from jarvis_agent.runtime import Runtime, lifespan
+from jarvis_agent.screens import ScreensPayload
 from jarvis_agent.version import BuildInfo, build_info
 
 log = logging.getLogger(__name__)
@@ -72,12 +73,14 @@ async def ws(websocket: WebSocket) -> None:
                 if text is None:
                     reply = protocol.error("bad_frame", "binary frames are not supported")
                 else:
-                    reply = _handle(text, runtime)
+                    reply = _handle(text, runtime, websocket)
                 if reply is not None:
                     span.set(reply=reply.type)
             if reply is not None:
                 _post(outbox, reply)
     finally:
+        if loop is not None:
+            loop.screens.forget(websocket)
         if unsubscribe is not None:
             unsubscribe()
         if unwatch is not None:
@@ -86,7 +89,7 @@ async def ws(websocket: WebSocket) -> None:
         await asyncio.gather(writer, return_exceptions=True)
 
 
-def _handle(raw: str, runtime: Runtime | None) -> protocol.Envelope | None:
+def _handle(raw: str, runtime: Runtime | None, client: object = None) -> protocol.Envelope | None:
     """Map one inbound frame to its reply (None: the answer comes as loop events). Bad input
     yields an error, never a disconnect."""
     try:
@@ -103,6 +106,8 @@ def _handle(raw: str, runtime: Runtime | None) -> protocol.Envelope | None:
             return _say(request, runtime.loop if runtime is not None else None)
         case "listen":
             return _listen(request, runtime)
+        case "screens":
+            return _screens(request, runtime, client)
         case _:
             return protocol.error("unknown_type", f"unknown type {request.type!r}", request.id)
 
@@ -146,6 +151,25 @@ def _listen(request: protocol.Envelope, runtime: Runtime | None) -> protocol.Env
     return None
 
 
+def _screens(
+    request: protocol.Envelope, runtime: Runtime | None, client: object
+) -> protocol.Envelope | None:
+    """The app's presence screens (#144): kept per connection, so the fixed phrases and the
+    ``show_presence`` tool offer only those. Without a voice loop there is nothing to do."""
+    try:
+        payload = ScreensPayload.model_validate(request.payload)
+    except ValidationError as exc:
+        return protocol.error("bad_payload", str(exc.errors(include_url=False)), request.id)
+    if runtime is not None:
+        screens = payload.screens()
+        runtime.loop.screens.announce(client, screens)
+        log.debug(
+            "app screens",
+            extra=kv(available=",".join(screens.available), active=screens.active or ""),
+        )
+    return None
+
+
 def _event(event: LoopEvent) -> protocol.Envelope:
     """A loop event as a frame, with its turn's ``trace_id``."""
     match event:
@@ -162,8 +186,8 @@ def _event(event: LoopEvent) -> protocol.Envelope:
                 spoken=spoken,
                 trace_id=event.trace_id,
             )
-        case Command(name):
-            return protocol.command(name, trace_id=event.trace_id)
+        case Command(name, screen):
+            return protocol.command(name, screen=screen, trace_id=event.trace_id)
 
 
 def _alert(alert: Alert) -> protocol.Envelope:
