@@ -14,6 +14,8 @@ import {
   MESSAGE_TYPES,
   parseEnvelope,
   PROTOCOL_VERSION,
+  SCREEN_ID,
+  screens,
   TRACE_ID_KEY,
   traceIdOf,
 } from "./index.ts";
@@ -192,15 +194,43 @@ describe("asCommand", () => {
   });
 
   it.each(def("command").examples)("accepts the example %j", (example) => {
-    expect(asCommand(example)).toEqual({ name: example.name });
+    expect(asCommand(example)).toEqual(without(example, TRACE_ID_KEY));
   });
 
-  it.each([{}, { name: 3 }, { name: "window.explode" }, { name: "" }])(
-    "ignores %j",
-    (payload) => {
-      expect(asCommand(payload)).toBeNull();
-    },
-  );
+  it("uses the schema's screen id pattern", () => {
+    expect(def("command").properties.screen).toMatchObject({
+      pattern: SCREEN_ID.source,
+    });
+  });
+
+  it.each([
+    {},
+    { name: 3 },
+    { name: "window.explode" },
+    { name: "" },
+    { name: "presence.show" },
+    { name: "presence.show", screen: "Orb!" },
+    { name: "presence.show", screen: 1 },
+  ])("ignores %j", (payload) => {
+    expect(asCommand(payload)).toBeNull();
+  });
+});
+
+describe("screens", () => {
+  it("builds a screens frame like the schema's example", () => {
+    const built = screens(["face", "orb", "ambient"], "face", "s-1");
+    expect(built).toEqual({
+      v: PROTOCOL_VERSION,
+      type: "screens",
+      id: "s-1",
+      payload: { available: ["face", "orb", "ambient"], active: "face" },
+    });
+    expect(def("screens").examples).toContainEqual(built.payload);
+  });
+
+  it("leaves active out when unknown", () => {
+    expect(screens(["face"]).payload).toEqual({ available: ["face"] });
+  });
 });
 
 describe("listen", () => {
