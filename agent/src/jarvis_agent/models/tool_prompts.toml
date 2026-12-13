@@ -1,4 +1,4 @@
-# Tool-choice prompts for `python -m jarvis_agent.models tools` (#128, ADR 0018): does the
+# Tool-choice prompts for `python -m jarvis_agent.models tools` (#128, ADR 0019): does the
 # model call the right built-in tool, or none? `expect` is a tool name or "none". Keep ids
 # stable so results stay comparable over time; about half need no tool, since a hot-path
 # model that calls tools when not asked is worse than one that never does.

@@ -92,7 +92,7 @@ Thinking models answer without thinking unless `--think`. `--markdown` adds ever
 Prompts: [`bench_prompts.toml`](../agent/src/jarvis_agent/models/bench_prompts.toml) (or `--prompts file.toml`).
 
 ## Tool calling: which model picks tools reliably?
-Tool calling ([ADR 0018](adr/0018-llm-tool-calling.md)) is off for a model until it is
+Tool calling ([ADR 0019](adr/0019-llm-tool-calling.md)) is off for a model until it is
 measured. `tools` offers the built-in tools as the voice loop does and scores each model's
 first choice on [`tool_prompts.toml`](../agent/src/jarvis_agent/models/tool_prompts.toml):
 half the prompts need a tool, half need none.

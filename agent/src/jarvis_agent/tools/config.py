@@ -1,4 +1,4 @@
-"""The ``[tools]`` config section (#128, ADR 0018): whether the hot-path LLM is offered tools.
+"""The ``[tools]`` config section (#128, ADR 0019): whether the hot-path LLM is offered tools.
 
 ``enabled``: ``auto`` follows the catalogue (``tools = true`` on the model assigned to
 ``[models] llm``), ``on`` / ``off`` override it, e.g. for an ad hoc ``JARVIS_LLM_MODEL``.

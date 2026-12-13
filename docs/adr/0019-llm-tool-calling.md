@@ -1,4 +1,4 @@
-# 0018. LLM tool calling on the hot path, switched per model
+# 0019. LLM tool calling on the hot path, switched per model
 Status: Proposed (proposed by the agent on #128). Date: 2026-12-13.
 
 ## Context

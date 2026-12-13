@@ -1,4 +1,4 @@
-"""The tool registry: what the LLM may call, in the OpenAI ``tools`` format (#128, ADR 0018).
+"""The tool registry: what the LLM may call, in the OpenAI ``tools`` format (#128, ADR 0019).
 
 A ``Tool`` has a name, a description, typed parameters (a pydantic model: its JSON schema is
 what the model sees, and the model's arguments are validated against it) and an async
