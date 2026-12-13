@@ -85,9 +85,14 @@ class Enabled:
 
 @dataclass(frozen=True)
 class Disabled:
+    """``missing``: the unmet requirements as ``kind:name`` keys (every provider's, when none
+    was satisfiable); empty when it is off in config. ``describe()`` words them for the
+    user (#74)."""
+
     name: str
     reason: str
     required: bool = False  # configured ``on``, yet unsatisfiable
+    missing: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -166,17 +171,25 @@ def _resolve_one(
         return Disabled(manifest.name, "off in config")
     required = cfg.enabled == "on"
     if base := _unmet(manifest.requires.items(), available):
-        return Disabled(manifest.name, "missing " + ", ".join(base), required)
+        reason = "missing " + ", ".join(available.explain(*key) for key in base)
+        return Disabled(manifest.name, reason, required, _keys(base))
     order = cfg.prefer or tuple(p.name for p in manifest.providers)
     tried = []
+    missing: list[tuple[Kind, str]] = []
     for name in order:
         provider = manifest.provider(name)
         assert provider is not None  # check_config
         if not (unmet := _unmet(provider.requires.items(), available)):
             return Enabled(manifest.name, provider)
-        tried.append(f"{name}: missing {', '.join(unmet)}")
-    return Disabled(manifest.name, "no provider available (" + "; ".join(tried) + ")", required)
+        tried.append(f"{name}: missing {', '.join(available.explain(*key) for key in unmet)}")
+        missing += [key for key in unmet if key not in missing]
+    reason = "no provider available (" + "; ".join(tried) + ")"
+    return Disabled(manifest.name, reason, required, _keys(missing))
 
 
-def _unmet(reqs: Iterable[tuple[Kind, str]], available: Available) -> list[str]:
-    return [available.explain(kind, name) for kind, name in reqs if not available.has(kind, name)]
+def _unmet(reqs: Iterable[tuple[Kind, str]], available: Available) -> list[tuple[Kind, str]]:
+    return [(kind, name) for kind, name in reqs if not available.has(kind, name)]
+
+
+def _keys(unmet: Iterable[tuple[Kind, str]]) -> tuple[str, ...]:
+    return tuple(f"{kind}:{name}" for kind, name in unmet)
