@@ -1,0 +1,5 @@
+# CI tools, installed with pip --require-hashes (#329). Regenerate ci/requirements.txt:
+#   uv pip compile --universal --generate-hashes ci/requirements.in -o ci/requirements.txt
+# Dependabot (uv ecosystem, /ci) bumps both files.
+commitizen
+pre-commit

@@ -1,4 +1,4 @@
-"""Tests for the pinned-actions, pinned-hooks and pinned-images pygrep hooks (#324).
+"""Tests for the pinned-actions, -hooks, -images (#324) and -pip (#329) pygrep hooks.
 
 Reads each hook's regex straight from .pre-commit-config.yaml, so the test checks what
 pre-commit runs. pygrep flags a line when the regex matches it (re.search per line).
@@ -91,6 +91,30 @@ class PinnedHooks(unittest.TestCase):
                 f"FROM --platform=$BUILDPLATFORM python:3.14@sha256:{DIGEST}",
                 "FROM build",
                 "FROM scratch",
+            ],
+        )
+
+    def test_pip(self) -> None:
+        req = "-r ci/requirements.txt"
+        self.check(
+            "pinned-pip",
+            flagged=[
+                "      - run: pip install pre-commit",
+                "      - run: pip3 install commitizen==4.0.0",
+                "          python -m pip install -r ci/requirements.txt",
+                "          uv pip install pre-commit",
+                "      - run: pipx install pre-commit",
+                "      - run: uv tool install commitizen",
+                "      - run: npm i -g pnpm",
+                "      - run: npm install --global pnpm@10",
+            ],
+            allowed=[
+                f"      - run: pip install --require-hashes {req}",
+                f"          python3 -m pip install --require-hashes --only-binary ':all:' {req}",
+                "      - run: pnpm install --frozen-lockfile",
+                "      - run: npm install",
+                "      # pip install pre-commit",
+                "          sudo apt-get install -y curl",
             ],
         )
 
