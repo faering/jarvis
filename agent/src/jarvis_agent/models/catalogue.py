@@ -32,6 +32,7 @@ class ModelEntry(BaseModel):
     runtime: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     source: str = Field(min_length=1)
     voice: str | None = None
+    tools: bool = False  # offer it tools on the hot path ([tools] enabled = "auto", #128)
     size: str | None = None
     licence: str | None = None
     notes: str | None = None
@@ -40,6 +41,8 @@ class ModelEntry(BaseModel):
     def _voice_is_for_tts(self) -> Self:
         if self.voice is not None and "tts" not in self.roles:
             raise ValueError("voice is only for tts models")
+        if self.tools and not {"llm", "heavy_llm", "vlm"} & set(self.roles):
+            raise ValueError("tools is only for llm, heavy_llm and vlm models")
         return self
 
 

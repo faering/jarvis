@@ -3,8 +3,9 @@
 import io
 import wave
 from collections.abc import AsyncIterator
+from typing import Any
 
-from jarvis_agent.backends.base import ChatMessage, Detection
+from jarvis_agent.backends.base import ChatMessage, Detection, ToolCall
 
 
 class MockLLM:
@@ -20,6 +21,13 @@ class MockLLM:
         words = _mock_reply(self.name, messages).split(" ")
         for index, word in enumerate(words):
             yield word if index == len(words) - 1 else word + " "
+
+    async def stream_turn(
+        self, messages: list[ChatMessage], tools: list[dict[str, Any]]
+    ) -> AsyncIterator[str | ToolCall]:
+        """Takes tools, but never calls one: it answers as ``stream`` does."""
+        async for chunk in self.stream(messages):
+            yield chunk
 
 
 class MockSTT:

@@ -91,6 +91,21 @@ catalogued with `source` = its `.json` manifest.
 Thinking models answer without thinking unless `--think`. `--markdown` adds every answer.
 Prompts: [`bench_prompts.toml`](../agent/src/jarvis_agent/models/bench_prompts.toml) (or `--prompts file.toml`).
 
+## Tool calling: which model picks tools reliably?
+Tool calling ([ADR 0018](adr/0018-llm-tool-calling.md)) is off for a model until it is
+measured. `tools` offers the built-in tools as the voice loop does and scores each model's
+first choice on [`tool_prompts.toml`](../agent/src/jarvis_agent/models/tool_prompts.toml):
+half the prompts need a tool, half need none.
+```sh
+m tools qwen2.5-1.5b --runs 3                       # m: see "Playground on the Pi"
+m tools ollama:qwen2.5:3b ollama:llama3.2:3b $LAB --runs 3
+```
+ACCURACY = right tool, or none when none was asked for. FALSE CALL (a tool nobody asked
+for) is the worst on the hot path: the window minimizes mid-chat. A model without tool
+support counts as ERROR (Ollama answers 400). Record the result in
+[`experiments/`](experiments/); if a model is good enough, set `tools = true` on it in the
+catalogue (or `[tools] enabled = "on"` on one device, `JARVIS_TOOLS=on`).
+
 ## Use a model on a device
 Add it to the catalogue, then in the device profile:
 ```toml

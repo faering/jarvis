@@ -7,14 +7,31 @@ block the hot path.
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Literal, Protocol, TypedDict
+from typing import Any, Literal, NotRequired, Protocol, TypedDict
 
 
 class ChatMessage(TypedDict):
-    """One chat turn, in the OpenAI chat-completions shape."""
+    """One chat turn, in the OpenAI chat-completions shape. Tool calling (#128) adds the
+    assistant's ``tool_calls`` and the ``tool`` role carrying a result for ``tool_call_id``."""
 
-    role: Literal["system", "user", "assistant"]
+    role: Literal["system", "user", "assistant", "tool"]
     content: str
+    tool_calls: NotRequired[list[dict[str, Any]]]
+    tool_call_id: NotRequired[str]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """One tool the model chose to call; ``arguments`` is the raw JSON text it wrote."""
+
+    id: str
+    name: str
+    arguments: str
+
+    def as_openai(self) -> dict[str, Any]:
+        """The ``tool_calls`` entry of the assistant message that made this call."""
+        function = {"name": self.name, "arguments": self.arguments}
+        return {"id": self.id, "type": "function", "function": function}
 
 
 class BackendError(Exception):
@@ -33,6 +50,17 @@ class LLM(Protocol):
 
     def stream(self, messages: list[ChatMessage]) -> AsyncIterator[str]:
         """Yield the assistant reply as text chunks, as they are generated."""
+        ...
+
+
+class ToolLLM(Protocol):
+    """An LLM that can be offered tools (the OpenAI ``tools`` format, #128)."""
+
+    def stream_turn(
+        self, messages: list[ChatMessage], tools: list[dict[str, Any]]
+    ) -> AsyncIterator[str | ToolCall]:
+        """Yield the reply's text chunks as they are generated, then each complete
+        ``ToolCall`` the model chose (none if it only answered). ``tools=[]``: offer none."""
         ...
 
 

@@ -11,6 +11,8 @@ from jarvis_agent.backends.base import (
     BackendError,
     ChatMessage,
     Detection,
+    ToolCall,
+    ToolLLM,
     Vision,
 )
 from jarvis_agent.backends.config import BackendSettings, HeavyRoleSettings, RoleSettings
@@ -27,6 +29,8 @@ __all__ = [
     "Detection",
     "HeavyRoleSettings",
     "RoleSettings",
+    "ToolCall",
+    "ToolLLM",
     "Vision",
     "build_backends",
 ]

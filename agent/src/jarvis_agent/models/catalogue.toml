@@ -13,11 +13,15 @@
 #            or hailo / imx500 (not wired yet, #60 / #61)
 #   source   the runtime's own name for the model, pinned
 #   voice    TTS only: the voice to ask for
+#   tools    LLMs: true = offer it tools on the hot path when [tools] enabled = "auto"
+#            (default false; flip it once `models tools <id>` shows it picks them reliably,
+#            ADR 0018)
 
 [model."qwen2.5-1.5b"]
 roles = ["llm"]
 runtime = "ollama"
 source = "qwen2.5:1.5b"
+tools = false # supports the tools API; off until `models tools` shows it picks reliably (#128)
 size = "1.5B parameters"
 licence = "Apache-2.0"
 notes = "Dev default. Also in the Hailo-10H model zoo, so dev and the NPU can run the same model."

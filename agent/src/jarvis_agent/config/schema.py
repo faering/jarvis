@@ -1,5 +1,5 @@
 """The validated agent config: hardware, role backends, state store, capabilities, logging,
-listening, wake word.
+listening, wake word, tools.
 
 Backends and store reuse ``BackendSettings`` / ``StoreSettings`` as-is, so the layered
 config feeds ``build_backends()`` and ``open_state()`` unchanged.
@@ -15,6 +15,7 @@ from jarvis_agent.hardware import Toggle
 from jarvis_agent.logs.config import LogSettings
 from jarvis_agent.models import Role, RuntimeConfig, load_catalogue, resolve_backends
 from jarvis_agent.store.config import StoreSettings
+from jarvis_agent.tools.config import ToolSettings
 
 
 class HardwareConfig(BaseModel):
@@ -64,6 +65,7 @@ class JarvisConfig(BaseModel):
     logging: LogSettings = LogSettings()
     listening: ListenSettings = ListenSettings()
     wake_word: WakeWordSettings = WakeWordSettings()
+    tools: ToolSettings = ToolSettings()
     # role -> catalogue model id (#56); runtime name -> where it is reached on this device
     models: dict[Role, str] = {}
     runtimes: dict[str, RuntimeConfig] = {}
@@ -105,6 +107,14 @@ class JarvisConfig(BaseModel):
     def wake_model(self) -> str:
         """The catalogue id of the wake word model: ``[models] wake_word``, or the default."""
         return self.models.get("wake_word", DEFAULT_WAKE_MODEL)
+
+    def tool_calling(self) -> bool:
+        """Offer tools to the hot-path LLM: ``[tools] enabled``, where ``auto`` follows the
+        catalogue's ``tools`` flag on the ``[models] llm`` model (off if none is assigned)."""
+        if self.tools.enabled != "auto":
+            return self.tools.enabled == "on"
+        entry = load_catalogue().model.get(self.models.get("llm", ""))
+        return entry is not None and entry.tools
 
     def store_settings(self) -> StoreSettings:
         """For ``open_state()``."""

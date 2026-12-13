@@ -1,9 +1,10 @@
-"""The model playground: ``python -m jarvis_agent.models <list|pull|chat|bench> ...``.
+"""The model playground: ``python -m jarvis_agent.models <list|pull|chat|bench|tools> ...``.
 
     list                 the catalogue, and which model fills each role on this device
     pull <id>            download a model into its runtime (Ollama or speaches)
     chat <id>            talk to one model, with time to first token and tokens/s per reply
     bench <id> [<id>..]  run the Jarvis prompt set on each model and compare them
+    tools <id> [<id>..]  tool-choice accuracy: does each model call the right tool, or none?
 
 Runtimes are found through this device's config ([runtimes.<name>], JARVIS_RUNTIME_*);
 ``--base-url`` points at another server instead, e.g. an Ollama started by hand. On the Pi,
@@ -16,6 +17,7 @@ import os
 import platform
 import statistics
 import sys
+import time
 import tomllib
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -24,7 +26,8 @@ from typing import TextIO
 
 import httpx
 
-from jarvis_agent.backends import ChatMessage
+from jarvis_agent.backends import BackendError, ChatMessage, ToolCall
+from jarvis_agent.backends.openai_compat import OpenAILLM
 from jarvis_agent.config import ConfigError, load_config
 from jarvis_agent.config.schema import JarvisConfig
 from jarvis_agent.loop.voice import DEFAULT_SYSTEM_PROMPT
@@ -40,6 +43,7 @@ from jarvis_agent.models.probe import (
     speaches_download,
     unload,
 )
+from jarvis_agent.tools import TOOL_HINT, ToolRegistry, builtin_tools
 
 CHAT_ROLES = {"llm", "heavy_llm", "vlm"}
 PULLABLE = ("ollama", "speaches")  # the runtimes `pull` can download into
@@ -380,6 +384,108 @@ def report(results: dict[str, dict], prompts: list[dict[str, str]], args, out: T
             print(f"**{mid}** ({stats})\n\n> {answer}\n", file=out)
 
 
+# -- tools ----------------------------------------------------------------------------------
+
+OUTCOMES = ("correct", "wrong_tool", "false_call", "miss", "bad_args", "error")
+
+
+def tool_prompts(path: str | None) -> list[dict[str, str]]:
+    if path:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    else:
+        text = (resources.files("jarvis_agent.models") / "tool_prompts.toml").read_text()
+        data = tomllib.loads(text)
+    prompts = data.get("prompt", [])
+    if not prompts or any(not {"id", "text", "expect"} <= set(p) for p in prompts):
+        raise UsageError("the prompt file needs [[prompt]] entries with id, text and expect")
+    return prompts
+
+
+def score(expect: str, calls: list[ToolCall], registry: ToolRegistry) -> str:
+    """One answer's outcome (see ``OUTCOMES``): the tool choice is what counts."""
+    names = {call.name for call in calls}
+    if expect == "none":
+        return "false_call" if names else "correct"
+    if not names:
+        return "miss"
+    if names != {expect}:
+        return "wrong_tool"
+    try:
+        for call in calls:
+            registry.tools[expect].parse(call.arguments)
+    except ValueError:  # pydantic's ValidationError is one
+        return "bad_args"
+    return "correct"
+
+
+async def cmd_tools(args, config, factory: ClientFactory, out: TextIO) -> int:
+    """Offer the built-in tools as the voice loop does, and score each model's first choice."""
+    prompts = tool_prompts(args.prompts)
+    registry = builtin_tools()
+    system = f"{DEFAULT_SYSTEM_PROMPT} {TOOL_HINT}"
+    entries = {mid: entry_for(mid) for mid in args.models}
+    for mid, entry in entries.items():
+        if not CHAT_ROLES & set(entry.roles):
+            raise UsageError(f"{mid!r} is a {'/'.join(entry.roles)} model; tools needs llms")
+    rows = [["MODEL", "ACCURACY", *(o.upper().replace("_", " ") for o in OUTCOMES[1:]), "MEDIAN s"]]
+    misses: list[str] = []
+    for mid, entry in entries.items():
+        base_url = base_url_for(config, entry, args.base_url)
+        print(f"{mid}: ", end="", file=sys.stderr, flush=True)
+        counts = dict.fromkeys(OUTCOMES, 0)
+        seconds: list[float] = []
+        async with factory(base_url) as client:
+            llm = OpenAILLM(client, entry.source)
+            for prompt in prompts:
+                for _ in range(args.runs):
+                    messages: list[ChatMessage] = [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": prompt["text"]},
+                    ]
+                    calls: list[ToolCall] = []
+                    started = time.perf_counter()
+                    try:
+                        async for chunk in llm.stream_turn(messages, registry.specs()):
+                            if isinstance(chunk, ToolCall):
+                                calls.append(chunk)
+                        outcome = score(prompt["expect"], calls, registry)
+                    except BackendError as exc:
+                        outcome = "error"
+                        print(f"\n  {prompt['id']}: {exc}", file=sys.stderr)
+                    seconds.append(time.perf_counter() - started)
+                    counts[outcome] += 1
+                    if outcome != "correct":
+                        called = ", ".join(c.name for c in calls) or "no tool"
+                        misses.append(
+                            f"{mid}  {prompt['id']}: {outcome} (expected "
+                            f"{prompt['expect']}, got {called})"
+                        )
+                    print("." if outcome == "correct" else "x", end="", file=sys.stderr, flush=True)
+        print(file=sys.stderr)
+        total = sum(counts.values())
+        accuracy = f"{counts['correct'] / total:.0%} ({counts['correct']}/{total})"
+        rows.append(
+            [
+                mid,
+                accuracy,
+                *(str(counts[o]) for o in OUTCOMES[1:]),
+                fmt_s(statistics.median(seconds)),
+            ]
+        )
+    table(rows, out)
+    print(
+        f"\n{len(prompts)} prompts x {args.runs} run(s); FALSE CALL = a tool when none was "
+        "asked for, MISS = no tool when one was. Median s = the whole first answer.",
+        file=out,
+    )
+    if misses:
+        print("\nNot correct:", file=out)
+        for line in misses:
+            print(f"  {line}", file=out)
+    return 0
+
+
 # -- main -----------------------------------------------------------------------------------
 
 
@@ -418,6 +524,11 @@ def parser() -> argparse.ArgumentParser:
     bench.add_argument(
         "--warm", action="store_true", help="don't unload the model first (LOAD is then ~0)"
     )
+    tools = sub.add_parser("tools", help="tool-choice accuracy on the tool prompt set")
+    tools.add_argument("models", nargs="+", help="catalogue ids or ollama:<name>")
+    tools.add_argument("--runs", type=int, default=1, help="runs per prompt (default 1)")
+    tools.add_argument("--prompts", help="a TOML prompt file instead of the built-in set")
+    tools.add_argument("--base-url", help="the runtime's URL, instead of this device's config")
     return p
 
 
@@ -443,6 +554,8 @@ def main(
                 return asyncio.run(cmd_pull(args, config, factory, out))
             case "chat":
                 return asyncio.run(cmd_chat(args, config, factory, stdin, out))
+            case "tools":
+                return asyncio.run(cmd_tools(args, config, factory, out))
             case _:
                 return asyncio.run(cmd_bench(args, config, factory, out))
     except (UsageError, ProbeError) as exc:

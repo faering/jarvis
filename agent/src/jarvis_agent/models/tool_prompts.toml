@@ -1,0 +1,64 @@
+# Tool-choice prompts for `python -m jarvis_agent.models tools` (#128, ADR 0018): does the
+# model call the right built-in tool, or none? `expect` is a tool name or "none". Keep ids
+# stable so results stay comparable over time; about half need no tool, since a hot-path
+# model that calls tools when not asked is worse than one that never does.
+
+[[prompt]]
+id = "time"
+text = "What time is it?"
+expect = "current_time"
+
+[[prompt]]
+id = "date"
+text = "What's the date today?"
+expect = "current_time"
+
+[[prompt]]
+id = "weekday"
+text = "Jarvis, which day of the week is it?"
+expect = "current_time"
+
+[[prompt]]
+id = "minimize"
+text = "Minimize your window, please."
+expect = "minimize_window"
+
+[[prompt]]
+id = "desktop"
+text = "Get out of the way, I need to see the desktop."
+expect = "minimize_window"
+
+[[prompt]]
+id = "hide"
+text = "Could you hide yourself for a moment?"
+expect = "minimize_window"
+
+[[prompt]]
+id = "greet"
+text = "Good morning Jarvis! How are you?"
+expect = "none"
+
+[[prompt]]
+id = "fact"
+text = "In one sentence: what's the difference between RAM and storage?"
+expect = "none"
+
+[[prompt]]
+id = "plan"
+text = "I have a stand-up at 9:30 and the dentist at 14:00. Plan my day in three short bullet points."
+expect = "none"
+
+[[prompt]]
+id = "timezone"
+text = "What time zone is Tokyo in?"
+expect = "none"
+
+[[prompt]]
+id = "print-time"
+text = "How long does a 20 cm PLA print usually take?"
+expect = "none"
+
+[[prompt]]
+id = "window-advice"
+text = "Should I put the Pi's window app in fullscreen or keep it windowed?"
+expect = "none"

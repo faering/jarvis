@@ -1,0 +1,52 @@
+"""Jarvis's own tools: harmless ones first (#128). MCP-discovered tools (#68) will register
+into the same ``ToolRegistry``.
+
+- ``current_time``: the local date, time and weekday.
+- ``minimize_window``: asks the app to minimize its window, through the existing
+  ``window.minimize`` command (ADR 0013): the closed command list stays the gate.
+"""
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from jarvis_agent.commands import AppCommand
+from jarvis_agent.tools.registry import Tool, ToolContext, ToolRegistry
+
+
+class NoParams(BaseModel):
+    # A tool without parameters. No docstring: pydantic would send it as a description.
+    model_config = ConfigDict(extra="forbid")
+
+
+async def current_time(_: NoParams, context: ToolContext) -> str:
+    now = context.now()
+    offset = now.strftime("%z")
+    offset = f"UTC{offset[:3]}:{offset[3:]}" if offset else "local time"
+    return f"{now:%A %d %B %Y, %H:%M} ({now.tzname() or offset}, {offset})"
+
+
+async def minimize_window(_: NoParams, context: ToolContext) -> str:
+    context.send_command(AppCommand.WINDOW_MINIMIZE)
+    return "The app was asked to minimize its window; the desktop shows."
+
+
+BUILTIN: tuple[Tool[Any], ...] = (
+    Tool(
+        "current_time",
+        "Get the current local date, time and weekday.",
+        NoParams,
+        current_time,
+    ),
+    Tool(
+        "minimize_window",
+        "Minimize Jarvis's window to show the desktop. Only when the user asks for it.",
+        NoParams,
+        minimize_window,
+    ),
+)
+
+
+def builtin_tools(**settings: Any) -> ToolRegistry:
+    """A registry of the built-in tools; ``settings``: ``timeout_s``, ``max_result_chars``."""
+    return ToolRegistry.of(BUILTIN, **settings)
