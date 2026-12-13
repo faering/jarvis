@@ -45,6 +45,9 @@ services:
       JARVIS_TTS_MODEL: ${JARVIS_TTS_MODEL:-}
       JARVIS_TTS_VOICE: ${JARVIS_TTS_VOICE:-}
       JARVIS_TTS_API_KEY: ${JARVIS_TTS_API_KEY:-}
+      # Listening ([listening], .env.example); wav:<path> = a file as the mic (tests).
+      JARVIS_LISTEN_END_SILENCE_MS: ${JARVIS_LISTEN_END_SILENCE_MS:-}
+      JARVIS_MIC_DEVICE: ${JARVIS_MIC_DEVICE:-}
 
   # LLM server. qwen2.5:1.5b is also in the Hailo-10H model zoo, so dev and Pi run the same
   # model.
