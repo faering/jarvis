@@ -160,6 +160,7 @@ async def start_runtime(
             continue_window_s=listening.continue_window_s,
             tools=_tools(config, capabilities, brain),
             max_tool_rounds=(config.tools if config else ToolSettings()).max_rounds,
+            brain=brain,
         )
         loop.start()
         stack.push_async_callback(loop.aclose)

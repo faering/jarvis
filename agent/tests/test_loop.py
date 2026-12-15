@@ -15,6 +15,7 @@ import pytest
 
 from jarvis_agent.backends import LLM, STT, TTS, BackendError, ChatMessage
 from jarvis_agent.backends.mock import MockSTT
+from jarvis_agent.brain import Brain
 from jarvis_agent.loop import (
     Cancel,
     Command,
@@ -236,6 +237,7 @@ async def running(
     continue_window_s: float = CONTINUE_WINDOW_S,
     tools: ToolRegistry | None = None,
     max_tool_rounds: int = 2,
+    brain: Brain | None = None,
 ) -> AsyncIterator[Harness]:
     state = await open_state(StoreSettings(db=":memory:"))
     router = Router(
@@ -266,6 +268,7 @@ async def running(
         clock=clock or time.monotonic,
         tools=tools,
         max_tool_rounds=max_tool_rounds,
+        brain=brain,
     )
     events = Recorder()
     loop.subscribe(events)
