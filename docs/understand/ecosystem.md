@@ -17,7 +17,7 @@ flowchart TB
       apps["<b>More apps</b><br/>and the showcase"]
     end
 
-    seat(["<b>Observatory</b><br/>sees everything<br/>name to be chosen"])
+    heimdall(["<b>Heimdall</b><br/>watches<br/>the observatory"])
   end
 
   you <-->|"talk"| huginn
@@ -25,9 +25,9 @@ flowchart TB
   huginn -->|"remembers<br/>you approve"| muninn
   muninn -->|"recalls"| huginn
   huginn <-->|"uses apps<br/>MCP"| faelab
-  notes -.->|"saves notes<br/>proposed"| muninn
-  huginn ==>|"OTLP push"| seat
-  faelab ==>|"OTLP push"| seat
+  notes <-->|"reads and<br/>saves notes"| muninn
+  huginn ==>|"OTLP push"| heimdall
+  faelab ==>|"OTLP push"| heimdall
 
   classDef mind fill:#DBEAFE,stroke:#2563EB,color:#1E3A8A;
   classDef app fill:#DCFCE7,stroke:#16A34A,color:#14532D;
@@ -35,25 +35,26 @@ flowchart TB
   classDef person fill:#F1F5F9,stroke:#475569,color:#0F172A;
   class huginn,muninn mind
   class notes,apps app
-  class seat watch
+  class heimdall watch
   class you person
   style ring fill:#F8FAFC,stroke:#B45309,color:#78350F
   style faelab fill:#F0FDF4,stroke:#16A34A,color:#14532D
 ```
 
-Thick arrows are telemetry, the dotted one isn't decided yet.
+Thick arrows are telemetry.
 
 | Part | What it is | Repo | Today |
 |---|---|---|---|
 | Huginn | Jarvis: listens, thinks, uses tools | `jarvis` | Running on the Pi |
 | Muninn | An Obsidian vault in git, Jarvis's long-term memory | `jarvis-brain` | Filled from sparring sessions; Jarvis can't read it yet |
 | Faelab | Where apps are built and shown, all of them usable by Jarvis | `faelab` | The website; no apps for Jarvis yet |
-| Observatory | Logs, traces and metrics from every part | None yet | Planned (#309) |
+| Heimdall | The observatory: logs, traces and metrics from every part | None yet | Planned (#309) |
 
-- **Telemetry is push only:** Grafana Alloy on each device sends OTLP over Tailscale. The
-  observatory never connects back to a device.
-- **Notes & ideas** is an app Jarvis uses during sparring sessions, and that you can open
-  and use yourself.
+- **Telemetry is push only:** Grafana Alloy on each device sends OTLP over Tailscale. Heimdall
+  never connects back to a device.
+- **Notes & ideas** is a window onto the brain vault, with no store of its own. Jarvis uses
+  it during sparring sessions, and you can open and use it yourself. Its goal is to make it
+  easy to spar, brainstorm and mind map, so ideas grow into something useful.
 
 ## How it grows
 
