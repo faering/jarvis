@@ -20,6 +20,7 @@ FILES=(
   scripts/pi/setup.sh
   scripts/pi/setup-stamp.sh
   scripts/pi/jarvis-netwatch
+  scripts/pi/jarvis-brain-sync
   scripts/pi/jarvis-shell.sh
   scripts/deploy/jarvis-deploy-agent
   scripts/deploy/jarvis-install-app

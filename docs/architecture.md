@@ -188,7 +188,10 @@ model: `tools = true` in the catalogue, or `[tools] enabled = "on" | "off"`
 ## Brain
 Jarvis's long-term memory is a vault of Markdown notes, the private `jarvis-brain` repo (epic
 #343). `[brain] dir` (`JARVIS_BRAIN_DIR`) points at a clone of it; unset = no brain. The agent
-(`jarvis_agent.brain`) only reads and writes files there; syncing it with git is #350.
+(`jarvis_agent.brain`) only reads and writes files there. On the Pi, the host syncs the clone
+with GitHub every two minutes (#350): its own user holds the only key, the container gets the
+vault read-only except `inbox/`, and only inbox notes are pushed, straight to `main`
+([setup](pi-setup.md#8-notes-vault)).
 
 - **Save:** "note that ...", "remember that ..." or "take a note: ..." is matched before the
   model runs and becomes a new file in `inbox/` (#351). Text that looks like a password, PIN,

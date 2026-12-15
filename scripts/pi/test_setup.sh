@@ -55,7 +55,9 @@ case "$1" in
   enable) echo enabled >"$STUB/units/${!#}" ;;
   disable) echo disabled >"$STUB/units/${!#}" ;;
   start) [[ "${!#}" != jarvis-attest-root.service || -e "$STUB/no_network" ]] ||
-    echo '{"mediaType":"trusted-root"}' >"$JARVIS_ROOT/var/lib/jarvis/attest/trusted_root.jsonl" ;;
+    echo '{"mediaType":"trusted-root"}' >"$JARVIS_ROOT/var/lib/jarvis/attest/trusted_root.jsonl"
+    [[ "${!#}" != jarvis-brain-sync.service ]] ||
+      echo "state=$(cat "$STUB/brain_state" 2>/dev/null || echo ok)" >"$JARVIS_ROOT/var/lib/jarvis-brain/sync-status" ;;
 esac
 exit 0
 EOF
@@ -95,7 +97,9 @@ grep -q NOPASSWD "${!#}"
 EOF
 stub ssh-keygen <<'EOF'
 #!/usr/bin/env bash
-exit 0
+[[ "${@: -2:1}" == -f && "$*" == *" -N "* ]] || exit 0 # only `-f <new key>` makes a key
+echo "private key" >"${!#}"
+echo "ssh-ed25519 AAAAC3brain jarvis-brain@pi" >"${!#}.pub"
 EOF
 # sshd -T: the drop-in's keywords, lowercased; the Match block only with -C user=deploy.
 stub sshd <<'EOF'
@@ -142,7 +146,8 @@ new_pi() { # new_pi <name>: sets R, S, REPO
   R="$d/root" S="$d/stub" REPO="$d/repo"
   mkdir -p "$R/etc" "$R/home/pi/.ssh" "$R/root" "$S/units" "$REPO/scripts/pi" "$REPO/scripts/deploy" "$REPO/deploy/pi" \
     "$REPO/scripts/lib" "$REPO/scripts/logs"
-  cp "$here/setup.sh" "$here/setup-stamp.sh" "$here/jarvis-netwatch" "$here/jarvis-shell.sh" "$REPO/scripts/pi/"
+  cp "$here/setup.sh" "$here/setup-stamp.sh" "$here/jarvis-netwatch" "$here/jarvis-shell.sh" \
+    "$here/jarvis-brain-sync" "$REPO/scripts/pi/"
   cp "$src/scripts/lib/log.sh" "$REPO/scripts/lib/"
   cp "$src/scripts/lib/verify.sh" "$src/scripts/lib/refresh-trusted-root" "$REPO/scripts/lib/"
   cp "$src/scripts/logs/jarvis-logs" "$REPO/scripts/logs/"
@@ -214,7 +219,9 @@ check "compose file in /opt/jarvis (644)" mode /opt/jarvis/docker-compose.yml 64
 f=/opt/jarvis/docker-compose.yml
 check "compose: the agent gets the sound devices, no mknod" has $f "      - /dev/snd:/dev/snd:rw"
 check "compose: ... and no other device" test "$(grep -c '^      - /dev/' "$R$f")" -eq 1
-check "compose: the agent joins jarvis-log and audio by GID" has $f '    group_add: ["2750", "29"]'
+check "compose: the agent joins jarvis-log, jarvis-brain and audio by GID" has $f '    group_add: ["2750", "2751", "29"]'
+check "compose: the notes are read-only" has $f "      - /var/lib/jarvis-brain:/brain:ro"
+check "compose: ... except the inbox" has $f "      - /var/lib/jarvis-brain/vault/inbox:/brain/vault/inbox"
 check "compose: nothing privileged" bash -c "! grep -Eq 'privileged|cap_add|/dev:/dev' '$R$f'"
 check "compose: speaches (STT) has no host port" \
   bash -c "sed -n '/^  speaches:/,/^[a-z]/p' '$R$f' | grep -q 'image: ghcr.io/speaches-ai/speaches:' && ! sed -n '/^  speaches:/,/^[a-z]/p' '$R$f' | grep -q 'ports:'"
@@ -346,6 +353,23 @@ check "netwatch: a run never blocks the next" has $f "TimeoutStartSec=150s"
 check "netwatch: the last reboot survives reboots" has $f "StateDirectory=jarvis-netwatch"
 check "netwatch timer: 45 s after each check ends" has /etc/systemd/system/jarvis-netwatch.timer "OnUnitInactiveSec=45s"
 check "netwatch timer enabled" test "$(cat "$S/units/jarvis-netwatch.timer")" == enabled
+# notes vault (#350)
+check "brain: group with fixed GID 2751" grep -qx "jarvis-brain:x:2751:" "$S/group"
+check "brain: its own user" grep -q "^jarvis-brain:" "$S/passwd"
+check "brain: the vault is private (2750)" mode /var/lib/jarvis-brain/vault 2750
+check "brain: the group may write the inbox (2770)" mode /var/lib/jarvis-brain/vault/inbox 2770
+check "brain: key folder 750" mode /etc/jarvis-brain 750
+check "brain: key 640" mode /etc/jarvis-brain/id_ed25519 640
+check "brain: the key is outside what the container sees" \
+  bash -c "! grep -q '/etc/jarvis-brain' '$R/opt/jarvis/docker-compose.yml'"
+check "brain: GitHub's host key is pinned" grep -q "^github.com ssh-ed25519 " "$R/etc/jarvis-brain/known_hosts"
+check "brain: the clone points at the private repo" \
+  grep -q "git@github.com:faering/jarvis-brain.git" "$R/var/lib/jarvis-brain/vault/.git/config"
+check "brain: sync is the repo copy" cmp -s "$src/scripts/pi/jarvis-brain-sync" "$R/usr/local/lib/jarvis/brain-sync"
+f=/etc/systemd/system/jarvis-brain-sync.service
+check "brain: sync runs as its own user" has $f "User=jarvis-brain"
+check "brain: sync is sandboxed" has $f "ReadWritePaths=/var/lib/jarvis-brain /var/log/jarvis"
+check "brain: sync timer enabled" test "$(cat "$S/units/jarvis-brain-sync.timer")" == enabled
 check "avahi disabled" test "$(cat "$S/units/avahi-daemon.service")" == disabled
 check "bluetooth kept" test "$(cat "$S/units/bluetooth.service")" == enabled
 check "docker enabled" test "$(cat "$S/units/docker.service")" == enabled
@@ -403,6 +427,20 @@ run
 check "re-run repairs it" has /etc/ssh/sshd_config.d/10-jarvis.conf "PasswordAuthentication no"
 check "agent.env is never overwritten" has /opt/jarvis/agent.env "secret=1"
 check "deploy-agent installed once present (755)" mode /usr/local/sbin/jarvis-deploy-agent 755
+
+echo "the vault's key isn't added to GitHub yet (#350)"
+new_pi nobrain
+echo no_access >"$S/brain_state"
+run
+check "exit 3 (deferred)" test "$rc" -eq 3
+check "says where to add the key" grep -q "https://github.com/faering/jarvis-brain/settings/keys/new" <<<"$out"
+check "shows the public key, never the private one" \
+  bash -c "grep -q 'ssh-ed25519 AAAAC3brain' <<<\"\$1\" && ! grep -q 'private key' <<<\"\$1\"" _ "$out"
+key="$(md5sum "$R/etc/jarvis-brain/id_ed25519")"
+echo ok >"$S/brain_state"
+run
+check "done once it's added" test "$rc" -eq 0
+check "the key is kept" test "$key" == "$(md5sum "$R/etc/jarvis-brain/id_ed25519")"
 
 # ---- lockout guards ------------------------------------------------------------------------
 echo "no operator key: ssh hardening deferred"

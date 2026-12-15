@@ -85,6 +85,18 @@ After the first `agent-v*` release, make the `jarvis-agent` package **Public** (
 settings), or on the Pi `sudo docker login ghcr.io` with a `read:packages` PAT. Then
 **Actions → deploy → Run workflow**, pick `agent` and a version, and approve it.
 
+## 8. Notes vault
+The Pi keeps a copy of your private notes repo, `jarvis-brain`, and sends what Jarvis saves in
+`inbox/` straight to its `main` (#350). The setup makes a key only for that, and ends with
+**still to do** until GitHub knows it:
+1. Copy the key it prints (starts with `ssh-ed25519`), or on the Pi:
+   `cat /etc/jarvis-brain/id_ed25519.pub`.
+2. Open [jarvis-brain > Settings > Deploy keys > Add](https://github.com/faering/jarvis-brain/settings/keys/new).
+   Title: the Pi's name. Paste the key, tick **Allow write access**, **Add key**.
+3. Run the setup again: `sudo scripts/pi/setup.sh`.
+
+The key opens no other repo, and the agent can't read it. Delete it there to cut the Pi off.
+
 ## Updating the setup
 Changes to the setup files (`scripts/pi/`, the root deploy scripts, `scripts/lib/`,
 `scripts/logs/`, `deploy/pi/`) reach the Pi only when you re-run the setup; a deploy never
@@ -116,6 +128,12 @@ cd ~/src/jarvis && git pull && sudo scripts/pi/setup.sh
   `jarvis-logs --turn <id>`, `jarvis-logs usage`. Pruning: `systemctl list-timers
   jarvis-logs-prune.timer`, `journalctl -u jarvis-logs-prune`. Reading needs the
   `jarvis-log` group: log in again after the first setup run.
+- **Notes sync:** every two minutes, as the user `jarvis-brain`. It commits only
+  `inbox/*.md`, never force-pushes, and keeps notes on the Pi while offline. State:
+  `sudo cat /var/lib/jarvis-brain/sync-status`; changes are logged
+  (`jarvis-logs --component brain`). `conflict` means a note was edited here and on GitHub
+  at once: nothing is lost, and the Pi stops sending until it's resolved. Sync now:
+  `sudo systemctl start jarvis-brain-sync`.
 - **System logs** (journald, kept on disk, 500 MB / 1 month): `journalctl CONTAINER_NAME=jarvis-agent-1 -f`,
   `journalctl -u docker`, last boot `journalctl -b -1`.
 - **Updates:** Debian, Pi and Tailscale updates install daily. If one needs a reboot

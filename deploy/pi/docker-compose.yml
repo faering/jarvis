@@ -9,7 +9,9 @@
 # validated DOCKER_TAG from scripts/version.sh). Runtime config (JARVIS_* backends, API keys)
 # goes in /opt/jarvis/agent.env (root, 600), same keys as the repo's .env.example.
 # Log files (docs/logging.md): the host's /var/log/jarvis (root:jarvis-log 2775, from the Pi
-# setup) is the only host path mounted; the agent writes it through the jarvis-log group.
+# setup) is mounted; the agent writes it through the jarvis-log group.
+# Notes vault (#350): /var/lib/jarvis-brain, synced with GitHub by the host. Read-only here
+# except inbox/, which the agent writes through the jarvis-brain group.
 name: jarvis
 
 services:
@@ -28,9 +30,11 @@ services:
       # The device profile: its models (qwen2.5-1.5b on the ollama service below, #159;
       # Whisper base.en on the speaches service, #286).
       JARVIS_PROFILE: home
-    # jarvis-log's fixed GID (scripts/pi/setup.sh): write access to the log folder. audio
+      JARVIS_BRAIN_DIR: /brain/vault
+    # Fixed GIDs (scripts/pi/setup.sh): jarvis-log (2750), write access to the log folder;
+    # jarvis-brain (2751), read the notes vault and write its inbox. audio
     # (GID 29 on Raspberry Pi OS and in the image, checked by the setup): the sound devices.
-    group_add: ["2750", "29"]
+    group_add: ["2750", "2751", "29"]
     # The sound devices (ADR 0009): the USB mic, and nothing else from the host. "rw" without
     # "m": ALSA opens the nodes read-write, but the container can't create device nodes.
     # Docker passes the nodes present when the container is created; plug the mic in first.
@@ -44,6 +48,8 @@ services:
       # State store (JARVIS_STATE_DB, default /data/jarvis.db): survives redeploys.
       - jarvis-state:/data
       - /var/log/jarvis:/var/log/jarvis
+      - /var/lib/jarvis-brain:/brain:ro
+      - /var/lib/jarvis-brain/vault/inbox:/brain/vault/inbox
     depends_on: [ollama, speaches]
 
   # Local LLM server (docs/models.md). Pinned; reachable only on jarvis-net, no host port.

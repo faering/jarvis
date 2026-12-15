@@ -29,6 +29,13 @@ DEPLOY_USER=deploy
 LOG_GROUP=jarvis-log
 LOG_GID=2750
 LOG_DIR=/var/log/jarvis
+# The notes vault (#350): the sync's own user, its group (the agent container joins it by
+# this fixed number), and GitHub's host key (api.github.com/meta, checked 2026-12-15).
+BRAIN_USER=jarvis-brain
+BRAIN_GID=2751
+BRAIN_DIR=/var/lib/jarvis-brain
+BRAIN_REPO=faering/jarvis-brain
+GITHUB_HOST_KEY="github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 # The sound devices' group, as the agent container joins it (deploy/pi/docker-compose.yml).
 AUDIO_GID=29
 # Unused on this device: mDNS (Tailscale MagicDNS replaces jarvis.local), printing, modems.
@@ -202,7 +209,7 @@ log "operator=$operator codename=$codename arch=$arch repo=$repo"
 
 # ---- 1. packages ---------------------------------------------------------------------------
 section "packages"
-apt_install ca-certificates curl gpg iw jq python3 nftables unattended-upgrades vim
+apt_install ca-certificates curl git gpg iw jq python3 nftables unattended-upgrades vim
 # Docker and Tailscale from their official apt repos (arm64 Debian builds), keys pinned above.
 ensure_key /etc/apt/keyrings/docker.asc https://download.docker.com/linux/debian/gpg "$DOCKER_KEY_FPR"
 ensure_key /usr/share/keyrings/tailscale-archive-keyring.gpg \
@@ -530,6 +537,102 @@ EOF
 if [[ "$(unit_state jarvis-netwatch.timer)" != enabled ]]; then
   act "enable jarvis-netwatch.timer (about once a minute)" systemctl enable --now jarvis-netwatch.timer
 fi
+
+# ---- 4e. notes vault (#350) ----------------------------------------------------------------
+# A clone of the private notes repo, synced every two minutes (scripts/pi/jarvis-brain-sync)
+# by a user that can do nothing else. Its key opens only that repo, and the agent never sees
+# it: the container gets the notes read-only, and may write in inbox/.
+section "notes vault"
+gid="$(getent group "$BRAIN_USER" | cut -d: -f3 || true)"
+if [[ -z "$gid" ]]; then
+  taken="$(getent group "$BRAIN_GID" | cut -d: -f1 || true)"
+  [[ -z "$taken" ]] || die "GID $BRAIN_GID is taken by group '$taken'; $BRAIN_USER needs it (compose group_add)"
+  act "create group $BRAIN_USER (GID $BRAIN_GID)" groupadd --gid "$BRAIN_GID" "$BRAIN_USER"
+elif [[ "$gid" != "$BRAIN_GID" ]]; then
+  die "group $BRAIN_USER has GID $gid, not $BRAIN_GID (compose group_add): sudo groupmod -g $BRAIN_GID $BRAIN_USER, then re-run"
+fi
+getent passwd "$BRAIN_USER" >/dev/null ||
+  act "create system user $BRAIN_USER" useradd --system --no-create-home --home-dir "$BRAIN_DIR" \
+    --shell /usr/sbin/nologin --gid "$BRAIN_USER" "$BRAIN_USER"
+# setgid: what the agent saves belongs to the group. inbox/ is there before the first sync,
+# so notes can be saved before the key is added.
+ensure_dir "$BRAIN_DIR" 2750 "$BRAIN_USER:$BRAIN_USER"
+ensure_dir "$BRAIN_DIR/vault" 2750 "$BRAIN_USER:$BRAIN_USER"
+ensure_dir "$BRAIN_DIR/vault/inbox" 2770 "$BRAIN_USER:$BRAIN_USER"
+# Root-owned: the sync can read its key, never replace it.
+ensure_dir /etc/jarvis-brain 750 "root:$BRAIN_USER"
+ensure_file /etc/jarvis-brain/known_hosts 644 root:root <<<"$GITHUB_HOST_KEY" || :
+new_brain_key() {
+  rm -f "$tmpd/brain_key" "$tmpd/brain_key.pub"
+  ssh-keygen -q -t ed25519 -N "" -C "jarvis-brain@$(hostname)" -f "$tmpd/brain_key"
+  put "$tmpd/brain_key.pub" "$(p /etc/jarvis-brain/id_ed25519.pub)" 644 root:root
+  put "$tmpd/brain_key" "$(p /etc/jarvis-brain/id_ed25519)" 640 "root:$BRAIN_USER"
+}
+[[ -s "$(p /etc/jarvis-brain/id_ed25519)" ]] || act "make the vault's deploy key" new_brain_key
+new_vault() {
+  local vault as=()
+  vault="$(p "$BRAIN_DIR/vault")"
+  ((fake)) || as=(runuser -u "$BRAIN_USER" --)
+  (
+    # Never the caller's repo: hooks export GIT_DIR (.claude/rules/git-in-tests.md).
+    while read -r v; do unset "$v"; done < <(compgen -e | grep '^GIT_' || true)
+    cd / && umask 027
+    "${as[@]}" git init --quiet -b main "$vault"
+    "${as[@]}" git -C "$vault" remote add origin "git@github.com:$BRAIN_REPO.git"
+  )
+}
+[[ -d "$(p "$BRAIN_DIR/vault/.git")" ]] || act "prepare the vault's clone" new_vault
+ensure_file /usr/local/lib/jarvis/brain-sync 755 root:root <"$repo/scripts/pi/jarvis-brain-sync" || :
+units=0
+if ensure_file /etc/systemd/system/jarvis-brain-sync.service 644 root:root <<EOF; then units=1; fi
+# $MARK (#350)
+[Unit]
+Description=Sync Jarvis's notes vault with GitHub
+Documentation=https://github.com/faering/jarvis/blob/main/docs/pi-setup.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/jarvis/brain-sync
+User=$BRAIN_USER
+Group=$BRAIN_USER
+SupplementaryGroups=$LOG_GROUP
+UMask=0027
+TimeoutStartSec=120s
+ProtectSystem=strict
+ReadWritePaths=$BRAIN_DIR $LOG_DIR
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+EOF
+if ensure_file /etc/systemd/system/jarvis-brain-sync.timer 644 root:root <<EOF; then units=1; fi
+# $MARK (#350)
+[Unit]
+Description=Sync the notes vault two minutes after each sync ends
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=2min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
+EOF
+((check || !units)) || systemctl daemon-reload
+if [[ "$(unit_state jarvis-brain-sync.timer)" != enabled ]]; then
+  act "enable jarvis-brain-sync.timer (every two minutes)" systemctl enable --now jarvis-brain-sync.timer
+fi
+brain_state() { sed -n 's/^state=//p' "$(p "$BRAIN_DIR/sync-status")" 2>/dev/null || true; }
+if ((!check)) && [[ "$(brain_state)" != ok ]]; then
+  systemctl start jarvis-brain-sync.service || : # its result is in sync-status
+fi
+case "$(brain_state)" in
+  ok) ;;
+  "" | no_access)
+    defer "notes vault: add the Pi's key at https://github.com/$BRAIN_REPO/settings/keys/new (title $(hostname), tick 'Allow write access'), then re-run. Key: $(cat "$(p /etc/jarvis-brain/id_ed25519.pub)" 2>/dev/null || echo 'not made yet')"
+    ;;
+  *) defer "notes vault: the sync says '$(brain_state)' (jarvis-logs --component brain)" ;;
+esac
 
 # ---- 5. ssh hardening ----------------------------------------------------------------------
 section "ssh"
