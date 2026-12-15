@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.4.0](https://github.com/faering/jarvis/compare/app-v0.3.0...app-v0.4.0) (2026-12-15)
+
+
+### Features
+
+* **app:** announce the presence screens to the agent on every connect ([8fa95d2](https://github.com/faering/jarvis/commit/8fa95d2b218a877ad3381a7a1b216e6c99543186)), closes [#144](https://github.com/faering/jarvis/issues/144)
+* **app:** network status pill below the agent connection status ([2217bc7](https://github.com/faering/jarvis/commit/2217bc7d7e4f9e0187c6ab46123914245dd60f21)), closes [#229](https://github.com/faering/jarvis/issues/229)
+* **app:** show agent alerts as dismissible banners on every screen ([f6457ab](https://github.com/faering/jarvis/commit/f6457ab96090c4d1dc8ec0b46bf9060ad252004e)), closes [#299](https://github.com/faering/jarvis/issues/299)
+* **app:** show the screen switcher in every build while development uses a mouse ([81a2304](https://github.com/faering/jarvis/commit/81a23044755de06d95ed6d644989aed1b97e3700)), closes [#144](https://github.com/faering/jarvis/issues/144)
+* **app:** switch the presence screen when the agent says presence.show ([cf33676](https://github.com/faering/jarvis/commit/cf33676a9bc594158c1c77f6a8d23f047dfbe0d6)), closes [#144](https://github.com/faering/jarvis/issues/144)
+* **app:** tap to talk with Space, and a Listening badge on every screen ([b25fcde](https://github.com/faering/jarvis/commit/b25fcdeece4231fc43f069b6d4d67ab84364b47c)), closes [#289](https://github.com/faering/jarvis/issues/289)
+
+
+### Continuous Integration
+
+* bump cookie from 0.18.2 to 0.18.3 in /frontend/src-tauri ([728b7f8](https://github.com/faering/jarvis/commit/728b7f822ba40e658caeb8a8d74e56e5bafba401))
+* bump ws from 8.21.3 to 8.23.0 ([3d93d93](https://github.com/faering/jarvis/commit/3d93d931a5a0d9a9f0cb3b662e3aeb4510f7b105))
+
+
+### Tests
+
+* **app:** the integration suite speaks to Jarvis with a WAV fixture as the mic ([cd0eb0c](https://github.com/faering/jarvis/commit/cd0eb0ca351783af641e408db27767f6a3f06a40)), closes [#291](https://github.com/faering/jarvis/issues/291)
+
 ## [0.3.0](https://github.com/faering/jarvis/compare/app-v0.2.0...app-v0.3.0) (2026-09-30)
 
 
