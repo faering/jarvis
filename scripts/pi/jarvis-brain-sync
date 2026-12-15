@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Keeps the Pi's copy of the notes vault (faering/jarvis-brain) in step with GitHub (#350):
+# commits what Jarvis saved in inbox/, puts it on top of main, pushes it. Setup installs it
+# root-owned as /usr/local/lib/jarvis/brain-sync; jarvis-brain-sync.timer runs it every two
+# minutes as the user jarvis-brain, which holds the only key and can reach no other repo.
+#
+# Rules:
+#   - Only inbox/**/*.md is ever committed, and a push that would change anything else is
+#     refused: Jarvis writes freely there and nowhere else (the vault's README).
+#   - Never a force push. A push that loses a race is retried on the new main.
+#   - Only commits made here are replayed (refs/jarvis/synced marks where they start), so if
+#     main's history is rewritten, e.g. to remove a secret, the old commits don't come back.
+#   - On a conflict nothing changes: the notes stay committed here, and it's logged.
+#
+# The result is in sync-status (state, since, synced_at, waiting), and in
+# jarvis-brain-<date>.log when the state changes:
+#   ok | offline | no_access (key not added to the repo) | conflict | refused | error
+set -uo pipefail
+
+dir=/var/lib/jarvis-brain
+key=/etc/jarvis-brain/id_ed25519
+known_hosts=/etc/jarvis-brain/known_hosts
+log_lib=/usr/local/lib/jarvis/log.sh
+if [[ -n "${JARVIS_BRAIN_TEST:-}" ]]; then # test hook: a folder with its own vault/ and remote
+  dir="$JARVIS_BRAIN_TEST" log_lib="${JARVIS_LOG_LIB:-}"
+fi
+vault="$dir/vault" status="$dir/sync-status"
+synced=refs/jarvis/synced
+remote=refs/remotes/origin/main
+tries=3
+
+# Nothing from the caller's environment or any git config but the clone's own.
+while read -r v; do unset "$v"; done < <(compgen -e | grep '^GIT_' || true)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 LC_ALL=C
+export GIT_AUTHOR_NAME=jarvis-pi GIT_AUTHOR_EMAIL=jarvis-pi@jarvis.invalid
+export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
+export GIT_SSH_COMMAND="ssh -F /dev/null -i $key -o IdentitiesOnly=yes -o BatchMode=yes \
+-o StrictHostKeyChecking=yes -o UserKnownHostsFile=$known_hosts -o ConnectTimeout=15 \
+-o ServerAliveInterval=10 -o ServerAliveCountMax=3"
+
+export JARVIS_LOG_COMPONENT=brain
+# shellcheck source=../lib/log.sh
+if [[ -f "$log_lib" ]]; then . "$log_lib"; else log() { echo "[$1] $2: ${*:3}" >&2; }; fi
+
+g() { git -C "$vault" "$@"; }
+has_ref() { g rev-parse -q --verify "$1" >/dev/null; }
+
+# finish <state> [message]: record the state, log it if it changed, and exit.
+finish() {
+  local state="$1" message="${2:-}" old="" since="" synced_at="" now waiting=0
+  now="$(date +%s)"
+  if [[ -f "$status" ]]; then
+    old="$(sed -n 's/^state=//p' "$status")"
+    since="$(sed -n 's/^since=//p' "$status")"
+    synced_at="$(sed -n 's/^synced_at=//p' "$status")"
+  fi
+  [[ "$state" == "$old" && -n "$since" ]] || since="$now"
+  [[ "$state" != ok ]] || synced_at="$now"
+  if has_ref HEAD && has_ref "$synced"; then
+    waiting="$(g rev-list --count "$synced..HEAD")"
+  fi
+  printf 'state=%s\nsince=%s\nsynced_at=%s\nwaiting=%s\n' \
+    "$state" "$since" "$synced_at" "$waiting" >"$status.new" && mv "$status.new" "$status"
+  if [[ "$state" != "$old" ]]; then
+    case "$state" in
+      ok) log INFO sync "vault in sync" was="${old:-new}" ;;
+      offline) log WARN sync "can't reach GitHub; notes are kept and sent later" waiting="$waiting" ;;
+      *) log ERROR sync "$message" state="$state" waiting="$waiting" ;;
+    esac
+  fi
+  [[ "$state" == ok || "$state" == offline ]] && exit 0
+  exit 1
+}
+
+# remote_failed <git's output>: why GitHub couldn't be used.
+remote_failed() {
+  case "$1" in
+    *"Permission denied"* | *"Repository not found"* | *"marked as read only"*)
+      finish no_access "GitHub refused the Pi's key: add it to the repo with write access" ;;
+    *"Host key verification failed"*) finish error "GitHub's host key doesn't match the pinned one" ;;
+    *) finish offline ;;
+  esac
+}
+
+commit_notes() {
+  [[ -n "$(g status --porcelain --untracked-files=all -- ':(glob)inbox/**/*.md')" ]] || return 0
+  g add -A -- ':(glob)inbox/**/*.md' || return 1
+  g diff --cached --quiet >/dev/null || g commit --quiet --no-verify -m "docs: notes told to Jarvis"
+}
+
+exec 9>"$dir/.lock"
+flock -n 9 || exit 0
+
+# A run cut off by a power loss: nothing else uses this clone, so clean up and go on.
+rm -f "$vault/.git/index.lock" "$vault/.git/HEAD.lock"
+[[ ! -d "$vault/.git/rebase-merge" && ! -d "$vault/.git/rebase-apply" ]] ||
+  g rebase --abort 2>/dev/null || g rebase --quit
+
+# Commit first, so notes are in git even while offline.
+if has_ref HEAD; then
+  commit_notes || finish error "couldn't commit the notes"
+fi
+
+for ((i = 1; i <= tries; i++)); do
+  out="$(g fetch --quiet --no-tags origin "+refs/heads/main:$remote" 2>&1)" || remote_failed "$out"
+
+  if ! has_ref HEAD; then # the first sync; notes saved before it are still untracked
+    out="$(g checkout --quiet -B main "$remote" 2>&1)" || finish error "first checkout failed"
+    g update-ref "$synced" "$remote"
+    commit_notes || finish error "couldn't commit the notes"
+  elif [[ "$(g rev-parse "$synced")" != "$(g rev-parse "$remote")" ]]; then
+    if ! g rebase --quiet --onto "$remote" "$synced" >/dev/null 2>&1; then
+      g rebase --abort 2>/dev/null
+      finish conflict "the Pi's notes and main changed the same lines"
+    fi
+    g update-ref "$synced" "$remote"
+  fi
+
+  [[ "$(g rev-parse HEAD)" != "$(g rev-parse "$remote")" ]] || finish ok
+  if g diff --name-only --no-renames -z "$remote" HEAD | grep -zqvE '^inbox/.*\.md$'; then
+    finish refused "a commit here changes more than inbox notes; not pushed"
+  fi
+  if out="$(g push --quiet origin HEAD:refs/heads/main 2>&1)"; then
+    g update-ref "$remote" HEAD
+    g update-ref "$synced" HEAD
+    finish ok
+  fi
+  case "$out" in
+    *"fetch first"* | *"non-fast-forward"* | *"cannot lock ref"* | *"incorrect old value"*) continue ;; # main moved
+    *"protected branch"* | *"rule violations"* | *"pre-receive hook declined"*)
+      finish refused "GitHub doesn't let the Pi push to main" ;;
+    *) remote_failed "$out" ;;
+  esac
+done
+finish offline # main kept moving; the next run tries again
