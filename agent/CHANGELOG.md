@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.7.0](https://github.com/faering/jarvis/compare/agent-v0.6.1...agent-v0.7.0) (2026-12-15)
+
+
+### Features
+
+* **agent:** "note that ..." saves a note to the brain's inbox ([31edbe6](https://github.com/faering/jarvis/commit/31edbe6c620a566d4461c2e64e9de380645adf79)), closes [#351](https://github.com/faering/jarvis/issues/351)
+* **agent:** a bounded, read-only reader for the log folder ([9087c5c](https://github.com/faering/jarvis/commit/9087c5cf4b49e1f31aa4731c88e822dca8893895)), closes [#127](https://github.com/faering/jarvis/issues/127)
+* **agent:** a brain package that reads, searches and adds notes in a vault folder ([33e9a6d](https://github.com/faering/jarvis/commit/33e9a6da2092a2e15ac996b16ef739b7acd67ef5))
+* **agent:** a listen message starts listening (tap to talk) ([f2ed866](https://github.com/faering/jarvis/commit/f2ed86629405dce5ef6843a14a44ee0e3a0c2af7)), closes [#288](https://github.com/faering/jarvis/issues/288)
+* **agent:** a re-press soon after a cut-off continues the same turn ([8112d50](https://github.com/faering/jarvis/commit/8112d50959429992818d8f950c29b066a88d0b90)), closes [#294](https://github.com/faering/jarvis/issues/294)
+* **agent:** a WAV file can be the mic, for voice turns without audio hardware ([e6fc5f4](https://github.com/faering/jarvis/commit/e6fc5f4226ffdcc761aa60cad44a489c990c1387)), closes [#291](https://github.com/faering/jarvis/issues/291)
+* **agent:** capture the mic with voice activity detection (tap to talk) ([8899c9c](https://github.com/faering/jarvis/commit/8899c9c6e9da77a1b5909b71369e73dd45de1311)), closes [#287](https://github.com/faering/jarvis/issues/287)
+* **agent:** describe the resolved capabilities in plain words for the LLM ([db91254](https://github.com/faering/jarvis/commit/db91254aebdffa23a5d705081b812613da488b6b)), closes [#74](https://github.com/faering/jarvis/issues/74)
+* **agent:** end a log budget alert with active false once usage drops below the clear threshold ([35d60f6](https://github.com/faering/jarvis/commit/35d60f682f9b321cf671e7c4efb7072b79a6c001)), closes [#299](https://github.com/faering/jarvis/issues/299)
+* **agent:** LLM tool calling with built-in tools, switched per model ([18fd028](https://github.com/faering/jarvis/commit/18fd028cd98a2400e63fb4a6e2cc8a87cf7e3750)), closes [#128](https://github.com/faering/jarvis/issues/128)
+* **agent:** log budget watcher alerts at 80% of the log budget ([a4d74ae](https://github.com/faering/jarvis/commit/a4d74ae3c3721bb81439ecfafdeea6a0e414d963)), closes [#150](https://github.com/faering/jarvis/issues/150)
+* **agent:** offer tools by enabled capability and per-turn availability ([b0ad433](https://github.com/faering/jarvis/commit/b0ad433c391b4fe180a8cd451c8ce02616944621))
+* **agent:** per-turn latency spans written next to the logs ([4c05c48](https://github.com/faering/jarvis/commit/4c05c4858ef05207b8e2ece16ae6659bfa83dfee)), closes [#148](https://github.com/faering/jarvis/issues/148)
+* **agent:** read_logs tool, Jarvis summarizes its own recent logs ([b13690b](https://github.com/faering/jarvis/commit/b13690b9d572c6926f060572e85b1be8e2f73d8c)), closes [#127](https://github.com/faering/jarvis/issues/127)
+* **agent:** resolve capabilities at startup into the LLM's self-description ([d9118e5](https://github.com/faering/jarvis/commit/d9118e518cca5d320f81065d1a0d20de7a1c8163)), closes [#74](https://github.com/faering/jarvis/issues/74)
+* **agent:** search_notes and read_note tools, only for models on owned devices ([49167eb](https://github.com/faering/jarvis/commit/49167eb914fa369a5184b99ec41e72380965c5c0)), closes [#349](https://github.com/faering/jarvis/issues/349)
+* **agent:** switch the presence screen by phrase or the show_presence tool ([3d236f4](https://github.com/faering/jarvis/commit/3d236f43e8f4e07d76025d9bb07c84117ec6859e)), closes [#144](https://github.com/faering/jarvis/issues/144)
+* **agent:** wake word "Hey Jarvis" on the Pi CPU, sharing the mic with tap to talk ([e35df45](https://github.com/faering/jarvis/commit/e35df45f13bf10120c4cb5dd04f203a0963991b0)), closes [#290](https://github.com/faering/jarvis/issues/290)
+* **agent:** Whisper speech-to-text on the Pi, pulled like the Ollama models ([3201792](https://github.com/faering/jarvis/commit/32017920101c6d4f6825e1c18eddda66181f86eb)), closes [#286](https://github.com/faering/jarvis/issues/286)
+
+
+### Bug Fixes
+
+* **deps:** bump astral-sh/uv from 0.12.18 to 0.13.15 in /agent ([ca46198](https://github.com/faering/jarvis/commit/ca4619861fdf27b1299603215b9299e466593075))
+
+
+### Documentation
+
+* **agent:** mark the tool-calling limits as starting values to revisit ([e6dda86](https://github.com/faering/jarvis/commit/e6dda862acf5dad9501cbcbf2a9546bf62fc0047))
+* **agent:** renumber the tool calling ADR to 0019 ([81f57a8](https://github.com/faering/jarvis/commit/81f57a8f9e5af91534973b675ddad30446afcd11)), closes [#128](https://github.com/faering/jarvis/issues/128)
+
+
+### Continuous Integration
+
+* bump certifi from 2026.7.22 to 2026.10.19 in /agent ([206c226](https://github.com/faering/jarvis/commit/206c226fef1cdce6eacfbfe2ae1afcf7f13b7305))
+* **repo:** pin every action, hook repo and image by commit SHA or digest ([c2a13b2](https://github.com/faering/jarvis/commit/c2a13b2f6cc1b0c672b4446169c1ccfadb1e0340)), closes [#324](https://github.com/faering/jarvis/issues/324)
+
+
+### Tests
+
+* **agent:** read_logs against fixture log folders ([0552b16](https://github.com/faering/jarvis/commit/0552b16697afa2376eb874d2a872077bc5672765)), closes [#127](https://github.com/faering/jarvis/issues/127)
+
 ## [0.6.1](https://github.com/faering/jarvis/compare/agent-v0.6.0...agent-v0.6.1) (2026-09-30)
 
 
