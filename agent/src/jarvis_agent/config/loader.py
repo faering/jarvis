@@ -48,6 +48,7 @@ ENV_KEYS: dict[str, tuple[str, ...]] = {
     "JARVIS_WAKE_WORD": ("wake_word", "enabled"),
     "JARVIS_WAKE_THRESHOLD": ("wake_word", "threshold"),
     "JARVIS_TOOLS": ("tools", "enabled"),
+    "JARVIS_BRAIN_DIR": ("brain", "dir"),
 }
 ENV_PREFIXES = {"JARVIS_HW_": "hardware", "JARVIS_CAP_": "capabilities", "JARVIS_MODEL_": "models"}
 RUNTIME_ENV = {"_URL": "base_url", "_API_KEY": "api_key"}  # JARVIS_RUNTIME_<NAME><suffix>
