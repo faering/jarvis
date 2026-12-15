@@ -31,7 +31,7 @@ Tool calling (#128, ADR 0019): with a ``ToolRegistry``, the hot-path LLM is offe
 tools. The calls it makes run in the turn task (one ``tool`` span each) and their results go
 back to it, for at most ``max_tool_rounds`` rounds (an ``llm`` span each); then it must
 answer in words. The fixed phrases of ``jarvis_agent.commands`` stay the fast path, before
-the model.
+the model. So is "note that ..." (#351), saved through the ``Brain`` if there is one.
 
 Continuing a cut-off turn (#294): the loop keeps the last voice turn (``_Heard``: its
 utterance, when it ended, and, written by that turn's own task, its transcript and memory
@@ -53,7 +53,15 @@ from typing import Any, cast
 
 from jarvis_agent import commands, tracing
 from jarvis_agent.backends import LLM, STT, BackendError, ChatMessage, ToolCall, ToolLLM
-from jarvis_agent.logs import TRACE, kv, new_trace_id, reset_trace_id, set_trace_id
+from jarvis_agent.brain import Brain, LooksSecret, Taken, note_request
+from jarvis_agent.logs import (
+    TRACE,
+    current_trace_id,
+    kv,
+    new_trace_id,
+    reset_trace_id,
+    set_trace_id,
+)
 from jarvis_agent.loop.events import (
     Command,
     LoopEvent,
@@ -88,6 +96,9 @@ class LoopBusy(Exception):
 
 SORRY = "Sorry, I can't answer that right now."
 BUSY = "I'm still working on your earlier requests. Please ask again in a moment."
+NOTED = "Noted."
+NOT_NOTED = "Sorry, I couldn't save that note."
+NOT_NOTED_SECRET = "That sounds like a password or a key, so I didn't save it."
 DONE = "Done."  # a tool ran and the model said nothing
 
 
@@ -146,11 +157,16 @@ class _Heard:
     previous: _Heard | None = None  # the turn this one continues
     transcript: str | None = None  # None until its STT returns
     memory_ids: list[int] = field(default_factory=list)
+    note: asyncio.Task[Taken] | None = None  # the note it saved (#351)
     continuable: bool = True  # False once it ran an app command or other speech followed
 
     def all_memory_ids(self) -> list[int]:
         earlier = self.previous.all_memory_ids() if self.previous else []
         return earlier + self.memory_ids
+
+    def all_notes(self) -> list[asyncio.Task[Taken]]:
+        earlier = self.previous.all_notes() if self.previous else []
+        return earlier + ([self.note] if self.note is not None else [])
 
 
 type _Message = SourceEvent | _TurnDone | _FromTurn | _Offload | _Offloaded | _SpeechDone
@@ -181,6 +197,7 @@ class VoiceLoop:
         clock: Callable[[], float] = time.monotonic,
         tools: ToolRegistry | None = None,
         max_tool_rounds: int = MAX_TOOL_ROUNDS,
+        brain: Brain | None = None,
     ) -> None:
         if max_offloads < 1:
             raise ValueError("max_offloads must be >= 1")
@@ -204,6 +221,7 @@ class VoiceLoop:
         self._continuing: _Heard | None = None  # the turn the next utterance continues
         self._tools = tools  # None = tool calling off (ADR 0019)
         self._max_tool_rounds = max_tool_rounds
+        self._brain = brain  # None = "note that ..." goes to the model like anything else
         self._tools_refused = False  # the LLM server rejected ``tools``: stop offering them
         self.screens = AppScreens()  # what the connected apps can show (#144)
 
@@ -217,6 +235,7 @@ class VoiceLoop:
         self._listeners: list[Listener] = []
         self._runner: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
+        self._saving: set[asyncio.Task[Taken]] = set()  # notes being written; never cancelled
 
     # ---- public ------------------------------------------------------------------------
 
@@ -242,7 +261,7 @@ class VoiceLoop:
         self._tasks.clear()
         for task in tasks:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(*tasks, *self._saving, return_exceptions=True)
 
     def submit(self, event: SourceEvent) -> None:
         """Feed one input event (never blocks). Raises ``LoopBusy`` when ``max_inputs``
@@ -469,6 +488,8 @@ class VoiceLoop:
                     if heard is not None:
                         heard.continuable = False  # the app already ran it
                     speech_turn = self._command(generation, command)
+                elif self._brain is not None and (note := note_request(text)) is not None:
+                    speech_turn = await self._take_note(generation, self._brain, note, heard)
                 else:
                     speech_turn = await self._answer(
                         generation, text, deep=utterance.deep, heard=heard
@@ -518,6 +539,42 @@ class VoiceLoop:
         self._post(generation, ReplyText(text=reply, done=True, spoken=spoken))
         self._post(generation, Command(command.value, request.screen))
         return speech_turn
+
+    async def _take_note(
+        self, generation: int, brain: Brain, note: str, heard: _Heard | None
+    ) -> int:
+        """Save "note that ..." to the vault and confirm it (#351). Like a command, it isn't
+        remembered as conversation: the note is the memory."""
+        turn = (current_trace_id() or "-")[:8]
+        # Shielded: a barge-in mid-write must not lose the note, nor track of it.
+        saving = asyncio.create_task(brain.take_note(note, turn=turn), name="take-note")
+        self._saving.add(saving)
+        saving.add_done_callback(self._saving.discard)
+        if heard is not None:
+            heard.note = saving
+        try:
+            await asyncio.shield(saving)
+            reply = NOTED
+            if heard is not None and heard.previous is not None:
+                await self._replace_notes(heard.previous)
+        except LooksSecret:
+            reply = NOT_NOTED_SECRET
+        except OSError:
+            log.error("could not save the note", exc_info=True)
+            reply = NOT_NOTED
+        speech_turn, spoken = self._say_turn(reply)
+        self._post(generation, StateChanged(LoopState.SPEAKING))
+        self._post(generation, ReplyText(text=reply, done=True, spoken=spoken))
+        return speech_turn
+
+    async def _replace_notes(self, previous: _Heard) -> None:
+        """A continued turn saved the whole note: drop the cut-off one(s) it starts with."""
+        for taken in await asyncio.gather(*previous.all_notes(), return_exceptions=True):
+            if isinstance(taken, Taken):
+                try:
+                    await asyncio.to_thread(taken.undo)
+                except OSError:
+                    log.warning("could not drop the cut-off note", exc_info=True)
 
     async def _join(self, previous: _Heard, utterance: Utterance) -> str:
         """A continued turn: the earlier part's transcript (re-transcribed if its STT was
