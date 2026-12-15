@@ -75,7 +75,7 @@ agent/src/jarvis_agent/
   capabilities/  manifests + providers              hardware/      device probes (Pi-only drivers)
   config/        layered config; profiles/ (TOML)   store/         local state (SQLite)
   speech/        speech output queue                logs/          logging (docs/logging.md)
-  ears/          mic capture + VAD (listening)
+  ears/          mic capture + VAD (listening)    brain/         the notes vault: search, save
 frontend/src/    the app: agent client, presence screens, conversation, logging
 frontend/src-tauri/  the app's Rust side (window, log file)
 packages/        shared TypeScript: protocol (the WebSocket schema), config
@@ -184,3 +184,20 @@ in the OpenAI `tools` format. The loop runs the calls in the turn task, under a 
 feeds results and errors back, for at most `[tools] max_rounds` rounds. It is switched per
 model: `tools = true` in the catalogue, or `[tools] enabled = "on" | "off"`
 (`JARVIS_TOOLS`). Off for qwen2.5 1.5B until `models tools` measures it.
+
+## Brain
+Jarvis's long-term memory is a vault of Markdown notes, the private `jarvis-brain` repo (epic
+#343). `[brain] dir` (`JARVIS_BRAIN_DIR`) points at a clone of it; unset = no brain. The agent
+(`jarvis_agent.brain`) only reads and writes files there; syncing it with git is #350.
+
+- **Save:** "note that ...", "remember that ..." or "take a note: ..." is matched before the
+  model runs and becomes a new file in `inbox/` (#351). Text that looks like a password, PIN,
+  key or card number is refused. Continuing a cut-off note keeps only the whole one.
+- **Find:** with tool calling on, the model gets `search_notes` (names and excerpts) and
+  `read_note` (one note or section) (#349). Search is by keyword, an in-memory SQLite FTS5
+  index that follows the files; search by meaning joins once its store is chosen (#347,
+  [ADR 0020](adr/0020-brain-retrieval-context-budget.md), Proposed).
+- **Privacy:** `sensitivity: secret` notes are never indexed or returned, and an unreadable
+  level counts as secret. The note tools are offered only while the LLM and the heavy LLM
+  both run on owned devices (a local, tailnet or compose address, not an Ollama cloud model),
+  until the egress guard (#353) can check each request.
