@@ -28,7 +28,8 @@ each time, and announces every write, so "not announced" reliably means "not rec
   > 🧠 Brain: added <what> (<PR link>)
 
   then the notes touched (path, created or updated). One line per batch.
-- **Until the user acknowledges it** ("OK", "seen", a reaction to it), repeat the pending
+- **Until the user acknowledges it** (the keyword is "brain ok": it covers every pending
+  write; a clear "noted" counts too), repeat the pending
   announcements at the end of every following reply ("🧠 Brain, not acknowledged yet: ...").
   A reply on another topic is not an acknowledgement. If he disagrees with a write, change
   it in the next batch (close and succeed facts, never overwrite) and announce that too.
