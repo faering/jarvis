@@ -9,8 +9,9 @@ when the ``mic`` hardware is present (or ``[listening] mic_device`` is ``wav:<pa
 file as the mic for tests); ``Runtime.start_listening()`` starts a turn. With
 ``[wake_word] enabled``, the wake word detector shares the mic stream and calls it too.
 With tool calling on (``[tools]``, ADR 0019), the loop offers the built-in tools whose
-capabilities resolved. The capability report (ADR 0007) also becomes the LLM's
-self-description in the system prompt (#74).
+capabilities resolved. With ``[brain] dir``, "note that ..." is saved to the notes vault and,
+while every LLM is local, the note tools join them (epic #343). The capability report
+(ADR 0007) also becomes the LLM's self-description in the system prompt (#74).
 
 ``start_logging()`` configures logging from the ``[logging]`` config section; ``lifespan``
 calls it unless the entrypoint (``python -m jarvis_agent``) already did.
@@ -27,6 +28,7 @@ from fastapi import FastAPI
 
 from jarvis_agent import logs, tracing
 from jarvis_agent.backends import Backends, BackendSettings, build_backends
+from jarvis_agent.brain import Brain, BrainSettings, all_local, open_brain
 from jarvis_agent.capabilities import Available, CapabilityReport, describe, resolve
 from jarvis_agent.config import ConfigError, JarvisConfig, load_config
 from jarvis_agent.ears import (
@@ -49,6 +51,7 @@ from jarvis_agent.routing import Router, build_router
 from jarvis_agent.speech import AudioSink, NullSink, SpeechQueue
 from jarvis_agent.store import State, StoreSettings, open_state
 from jarvis_agent.tools import ToolRegistry, ToolSettings, builtin_tools
+from jarvis_agent.tools.notes import note_tools
 from jarvis_agent.version import build_info
 
 log = logging.getLogger(__name__)
@@ -145,6 +148,9 @@ async def start_runtime(
         stack.push_async_callback(router.aclose)
         listening = config.listening if config is not None else ListenSettings()
         capabilities = _capabilities(config)
+        brain = await open_brain(config.brain if config is not None else BrainSettings())
+        if brain is not None:
+            stack.callback(brain.close)
         loop = VoiceLoop(
             router,
             speech,
@@ -152,7 +158,7 @@ async def start_runtime(
             state.memory,
             system_prompt=system_prompt(capabilities),
             continue_window_s=listening.continue_window_s,
-            tools=_tools(config, capabilities),
+            tools=_tools(config, capabilities, brain),
             max_tool_rounds=(config.tools if config else ToolSettings()).max_rounds,
         )
         loop.start()
@@ -207,16 +213,27 @@ def system_prompt(capabilities: CapabilityReport | None) -> str:
 
 
 def _tools(
-    config: JarvisConfig | None, capabilities: CapabilityReport | None = None
+    config: JarvisConfig | None,
+    capabilities: CapabilityReport | None = None,
+    brain: Brain | None = None,
 ) -> ToolRegistry | None:
     """The built-in tools, if tool calling is on for this device's LLM (ADR 0019), without
-    those whose capabilities aren't enabled (#74)."""
+    those whose capabilities aren't enabled (#74); plus the note tools if there is a brain
+    and no LLM is remote (private notes stay on owned devices, #353)."""
     enabled = config is not None and config.tool_calling()
     log.info("tool calling", extra=kv(enabled=enabled))
     if config is None or not enabled:
         return None
     registry = builtin_tools(timeout_s=config.tools.timeout_s)
-    return registry if capabilities is None else registry.only(capabilities.enabled)
+    if capabilities is not None:
+        registry = registry.only(capabilities.enabled)
+    if brain is not None:
+        if all_local(config.backend_settings()):
+            for tool in note_tools(brain):
+                registry.register(tool)
+        else:
+            log.warning("note tools not offered: an LLM is remote and notes are private")
+    return registry
 
 
 def _attach_mic(
